@@ -88,6 +88,16 @@
   /* ── WARN BADGE ── */
   .warn-badge{display:inline-block;font-family:'Share Tech Mono',monospace;font-size:11px;color:var(--tmi-warning);border:1px solid rgba(204,136,0,0.3);background:rgba(204,136,0,0.07);padding:2px 7px;margin-left:6px;}
 
+  /* ── BACKUP RESTORE ── */
+  .backup-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;}
+  .backup-group{background:var(--tmi-bg-card);border:1px solid var(--tmi-border-dim);padding:12px;display:flex;flex-direction:column;gap:8px;}
+  .backup-group-title{font-family:'Rajdhani',sans-serif;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--tmi-gold);margin-bottom:4px;}
+  .backup-btn{font-family:'Rajdhani',sans-serif;font-size:12px;font-weight:600;letter-spacing:1.5px;color:var(--tmi-text-secondary);background:transparent;border:1px solid var(--tmi-border-dim);padding:8px 12px;cursor:pointer;text-transform:uppercase;transition:all 0.15s;text-decoration:none;display:block;text-align:center;width:100%;}
+  .backup-btn:hover{border-color:var(--tmi-border);color:var(--tmi-text-primary);}
+  .backup-btn.restore{color:var(--tmi-text-secondary);}
+  .backup-btn.restore:hover{background:rgba(200,168,75,0.05);}
+  #blueprintRestoreInput, #materialsRestoreInput{display:none;}
+
   /* ── FACTORY RESET ── */
   .factory-reset{display:block;width:100%;padding:12px;margin-top:14px;background:transparent;color:var(--tmi-danger);border:1px solid var(--tmi-danger);font-family:'Rajdhani',sans-serif;font-size:13px;font-weight:600;letter-spacing:1.5px;cursor:pointer;text-align:center;text-transform:uppercase;transition:all 0.2s;}
   .factory-reset:hover{background:rgba(204,51,51,0.1);border-color:var(--tmi-danger);color:#ff5555;}
@@ -175,6 +185,29 @@
           <li>After a sync, open <strong>Blueprint Database</strong> to review imported blueprints and mark items as owned.</li>
           <li>Owned and tracked flags are preserved across re-syncs. Each blueprint is matched by its stable Wiki UUID, so a patch-day refresh will not lose your ownership data. Only blueprints removed entirely from the game will lose their flags.</li>
         </ul>
+      </div>
+    </div>
+
+    <!-- BACKUP & RESTORE -->
+    <div class="about-card">
+      <div class="about-label">Backup & Restore</div>
+      <div class="about-text">
+        Export and import your data separately. Blueprints, materials, and owned flags are backed up as independent files.
+        Use this to recover from sync issues or to keep separate dated backups.
+      </div>
+      <div class="backup-grid">
+        <div class="backup-group">
+          <div class="backup-group-title">Blueprints</div>
+          <button class="backup-btn" onclick="exportBlueprintsBackup()" title="Export all blueprints, tracking, and owned flags">Export Blueprints</button>
+          <button class="backup-btn restore" onclick="el('blueprintRestoreInput').click()" title="Restore blueprints from backup file">Restore Blueprints</button>
+          <input type="file" id="blueprintRestoreInput" accept=".json" onchange="importBlueprintsBackup(event)">
+        </div>
+        <div class="backup-group">
+          <div class="backup-group-title">Materials</div>
+          <button class="backup-btn" onclick="exportMaterialsBackup()" title="Export all materials lots and locations">Export Materials</button>
+          <button class="backup-btn restore" onclick="el('materialsRestoreInput').click()" title="Restore materials from backup file">Restore Materials</button>
+          <input type="file" id="materialsRestoreInput" accept=".json" onchange="importMaterialsBackup(event)">
+        </div>
       </div>
     </div>
 
@@ -490,9 +523,11 @@ async function startSync() {
     // We carry flags forward by matching each blueprint's uuid to its new id.
     const oldBlueprints  = JSON.parse(localStorage.getItem('forgex-blueprints') || '[]');
     const oldTracking    = JSON.parse(localStorage.getItem('forgex-tracking')   || '{}');
+    const oldOwnedArray  = JSON.parse(localStorage.getItem('forgex-owned')      || '[]');
     const oldActiveOrders = localStorage.getItem('forgex-active-orders'); // preserve as-is (keyed by order id, not bp id)
     const oldCraftingLog  = localStorage.getItem('forgex-crafting-log');  // preserve as-is
 
+    // Build UUID → tracking flags map
     const uuidToFlags = {};
     for (const bp of oldBlueprints) {
       if (bp.uuid && oldTracking[bp.id] !== undefined) {
@@ -500,18 +535,31 @@ async function startSync() {
       }
     }
 
+    // Build UUID → owned status map
+    const uuidToOwned = {};
+    for (const bp of oldBlueprints) {
+      if (bp.uuid && oldOwnedArray.includes(bp.id)) {
+        uuidToOwned[bp.uuid] = true;
+      }
+    }
+
     const newTracking = {};
+    const newOwnedIds = [];
     let preserved = 0;
     for (const bp of blueprints) {
       if (bp.uuid && uuidToFlags[bp.uuid] !== undefined) {
         newTracking[bp.id] = uuidToFlags[bp.uuid];
         preserved++;
       }
+      if (bp.uuid && uuidToOwned[bp.uuid]) {
+        newOwnedIds.push(bp.id);
+      }
     }
 
     // Save everything
     localStorage.setItem('forgex-blueprints', JSON.stringify(blueprints));
     localStorage.setItem('forgex-tracking', JSON.stringify(newTracking));
+    localStorage.setItem('forgex-owned', JSON.stringify(newOwnedIds));
     if (oldActiveOrders) localStorage.setItem('forgex-active-orders', oldActiveOrders);
     if (oldCraftingLog)  localStorage.setItem('forgex-crafting-log',  oldCraftingLog);
 
@@ -638,6 +686,114 @@ function renderSyncLog() {
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function el(id) { return document.getElementById(id); }
+
+// ── Backup & Restore ──────────────────────────────────────────────────────
+
+function exportBlueprintsBackup() {
+  const blueprints = localStorage.getItem('forgex-blueprints') || '[]';
+  const tracking = localStorage.getItem('forgex-tracking') || '{}';
+  const owned = localStorage.getItem('forgex-owned') || '[]';
+
+  const backup = {
+    type: 'blueprints',
+    date: new Date().toISOString(),
+    blueprints: JSON.parse(blueprints),
+    tracking: JSON.parse(tracking),
+    owned: JSON.parse(owned)
+  };
+
+  downloadBackup(backup, 'forgeworks-blueprints-backup.json');
+  alert('Blueprints backup exported.');
+}
+
+function exportMaterialsBackup() {
+  const lots = localStorage.getItem('forgex-lots') || '{"lots":[],"nextId":1}';
+  const locations = localStorage.getItem('forgex-locations') || '[]';
+
+  const backup = {
+    type: 'materials',
+    date: new Date().toISOString(),
+    lots: JSON.parse(lots),
+    locations: JSON.parse(locations)
+  };
+
+  downloadBackup(backup, 'forgeworks-materials-backup.json');
+  alert('Materials backup exported.');
+}
+
+function downloadBackup(data, filename) {
+  const json = JSON.stringify(data, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function importBlueprintsBackup(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const backup = JSON.parse(e.target.result);
+      if (backup.type !== 'blueprints') {
+        alert('Error: This is not a blueprints backup file.');
+        return;
+      }
+
+      if (!confirm('Restore blueprints backup? This will overwrite current blueprints, tracking, and owned flags.')) {
+        return;
+      }
+
+      localStorage.setItem('forgex-blueprints', JSON.stringify(backup.blueprints));
+      localStorage.setItem('forgex-tracking', JSON.stringify(backup.tracking));
+      localStorage.setItem('forgex-owned', JSON.stringify(backup.owned));
+
+      alert('Blueprints restored. Refresh page to see changes.');
+      location.reload();
+    } catch (err) {
+      alert('Error reading backup file: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = ''; // Reset input
+}
+
+function importMaterialsBackup(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const backup = JSON.parse(e.target.result);
+      if (backup.type !== 'materials') {
+        alert('Error: This is not a materials backup file.');
+        return;
+      }
+
+      if (!confirm('Restore materials backup? This will overwrite current materials and locations.')) {
+        return;
+      }
+
+      localStorage.setItem('forgex-lots', JSON.stringify(backup.lots));
+      localStorage.setItem('forgex-locations', JSON.stringify(backup.locations));
+
+      alert('Materials restored. Refresh page to see changes.');
+      location.reload();
+    } catch (err) {
+      alert('Error reading backup file: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = ''; // Reset input
+}
 
 // ── Factory Reset ──────────────────────────────────────────────────────────
 
