@@ -604,23 +604,54 @@
 <div class="modal-overlay" id="backupModal">
   <div class="modal-panel">
     <div class="modal-header">
-      <span class="modal-title">Import / Export Data</span>
+      <span class="modal-title">Backup & Restore</span>
       <button class="modal-close" onclick="closeBackup()">&#10005;</button>
     </div>
     <div class="modal-body">
-      <p class="modal-desc">Backup covers all app data: material lots, orders, crafting log, blueprints, tracking flags and locations.</p>
+      <p class="modal-desc">Back up and restore your data independently. Blueprints and materials are kept separate so you can fix one without affecting the other.</p>
+
       <div class="backup-section">
-        <div class="backup-label">Export</div>
+        <div class="backup-label">Blueprints</div>
         <div class="backup-row">
-          <button class="btn-primary" onclick="exportData()">&#8659; Download Backup</button>
-          <span class="backup-status" id="lastExportLabel"></span>
+          <button class="btn-primary" onclick="exportBlueprintsBackup()">&#8659; Export Blueprints</button>
+          <span class="backup-status" id="bpExportLabel"></span>
         </div>
-      </div>
-      <div class="backup-section">
-        <div class="backup-label">Import</div>
         <div class="backup-row">
           <label class="btn-secondary import-label">
-            &#8657; Load Backup File
+            &#8657; Restore Blueprints
+            <input type="file" id="bpRestoreInput" accept=".json" style="display:none" onchange="importBlueprintsBackup(this)">
+          </label>
+          <span class="backup-status" id="bpImportStatus"></span>
+        </div>
+        <div class="backup-warn">&#9888; Restoring will replace all blueprints, owned flags, and tracking data.</div>
+      </div>
+
+      <div class="backup-section">
+        <div class="backup-label">Materials</div>
+        <div class="backup-row">
+          <button class="btn-primary" onclick="exportMaterialsBackup()">&#8659; Export Materials</button>
+          <span class="backup-status" id="matExportLabel"></span>
+        </div>
+        <div class="backup-row">
+          <label class="btn-secondary import-label">
+            &#8657; Restore Materials
+            <input type="file" id="matRestoreInput" accept=".json" style="display:none" onchange="importMaterialsBackup(this)">
+          </label>
+          <span class="backup-status" id="matImportStatus"></span>
+        </div>
+        <div class="backup-warn">&#9888; Restoring will replace all materials and locations.</div>
+      </div>
+
+      <div class="backup-section">
+        <div class="backup-label">Complete Backup</div>
+        <p class="modal-desc" style="font-size:13px;margin-bottom:10px;">Full backup of all app data (materials, orders, blueprints, tracking, crafting log).</p>
+        <div class="backup-row">
+          <button class="btn-primary" onclick="exportData()">&#8659; Download Full Backup</button>
+          <span class="backup-status" id="lastExportLabel"></span>
+        </div>
+        <div class="backup-row">
+          <label class="btn-secondary import-label">
+            &#8657; Load Full Backup
             <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(this)">
           </label>
           <span class="backup-status" id="importStatus"></span>
@@ -726,6 +757,131 @@ const BACKUP_KEYS = [
   'forgex-active-orders','forgex-crafting-log','forgex-sync-meta',
   'forgex-locations','forgex-ocr-region'
 ];
+
+// ── Blueprints Backup/Restore ────────────────────────────────────────
+
+function exportBlueprintsBackup() {
+  const blueprints = localStorage.getItem('forgex-blueprints') || '[]';
+  const tracking = localStorage.getItem('forgex-tracking') || '{}';
+  const owned = localStorage.getItem('forgex-owned') || '[]';
+
+  const backup = {
+    type: 'blueprints',
+    date: new Date().toISOString(),
+    blueprints: JSON.parse(blueprints),
+    tracking: JSON.parse(tracking),
+    owned: JSON.parse(owned)
+  };
+
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `forgex-blueprints-backup-${new Date().toISOString().split('T')[0]}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+
+  const ts = new Date().toISOString();
+  document.getElementById('bpExportLabel').textContent = 'Exported ' + formatDate(ts);
+  document.getElementById('bpExportLabel').style.color = 'var(--tmi-success)';
+}
+
+function importBlueprintsBackup(input) {
+  const file = input.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const statusEl = document.getElementById('bpImportStatus');
+    try {
+      const backup = JSON.parse(e.target.result);
+      if (backup.type !== 'blueprints') {
+        statusEl.textContent = 'Error: Not a blueprints backup file.';
+        statusEl.style.color = 'var(--tmi-danger)';
+        return;
+      }
+
+      if (!confirm('Restore blueprints? This will overwrite all blueprint data, owned flags, and tracking.')) {
+        statusEl.textContent = '';
+        return;
+      }
+
+      localStorage.setItem('forgex-blueprints', JSON.stringify(backup.blueprints));
+      localStorage.setItem('forgex-tracking', JSON.stringify(backup.tracking));
+      localStorage.setItem('forgex-owned', JSON.stringify(backup.owned));
+
+      statusEl.textContent = 'Blueprints restored. Refreshing...';
+      statusEl.style.color = 'var(--tmi-success)';
+      setTimeout(() => location.reload(), 1500);
+    } catch (err) {
+      statusEl.textContent = 'Error: Invalid backup file.';
+      statusEl.style.color = 'var(--tmi-danger)';
+    }
+    input.value = '';
+  };
+  reader.readAsText(file);
+}
+
+// ── Materials Backup/Restore ──────────────────────────────────────────
+
+function exportMaterialsBackup() {
+  const lots = localStorage.getItem('forgex-lots') || '{"lots":[],"nextId":1}';
+  const locations = localStorage.getItem('forgex-locations') || '[]';
+
+  const backup = {
+    type: 'materials',
+    date: new Date().toISOString(),
+    lots: JSON.parse(lots),
+    locations: JSON.parse(locations)
+  };
+
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `forgex-materials-backup-${new Date().toISOString().split('T')[0]}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+
+  const ts = new Date().toISOString();
+  document.getElementById('matExportLabel').textContent = 'Exported ' + formatDate(ts);
+  document.getElementById('matExportLabel').style.color = 'var(--tmi-success)';
+}
+
+function importMaterialsBackup(input) {
+  const file = input.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const statusEl = document.getElementById('matImportStatus');
+    try {
+      const backup = JSON.parse(e.target.result);
+      if (backup.type !== 'materials') {
+        statusEl.textContent = 'Error: Not a materials backup file.';
+        statusEl.style.color = 'var(--tmi-danger)';
+        return;
+      }
+
+      if (!confirm('Restore materials? This will overwrite all material lots and locations.')) {
+        statusEl.textContent = '';
+        return;
+      }
+
+      localStorage.setItem('forgex-lots', JSON.stringify(backup.lots));
+      localStorage.setItem('forgex-locations', JSON.stringify(backup.locations));
+
+      statusEl.textContent = 'Materials restored. Refreshing...';
+      statusEl.style.color = 'var(--tmi-success)';
+      setTimeout(() => location.reload(), 1500);
+    } catch (err) {
+      statusEl.textContent = 'Error: Invalid backup file.';
+      statusEl.style.color = 'var(--tmi-danger)';
+    }
+    input.value = '';
+  };
+  reader.readAsText(file);
+}
+
+// ── Complete Backup/Restore ───────────────────────────────────────────
 
 function exportData() {
   const backup = { _exported: new Date().toISOString(), _version: '1.0' };
