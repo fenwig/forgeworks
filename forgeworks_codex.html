@@ -167,6 +167,7 @@
         <li><strong>Move</strong> — reassigns all selected lots (at the same current location) to a new location.</li>
         <li><strong>Combine Quality</strong> — (requires a specific location selected, not ALL) merges all lots at the selected location that share the same ore and quality into single lots. All like-quality pairs across every ore are combined in one operation. This is useful after importing refinery yields or when you have fragmented inventory.</li>
       </ul>
+      <p class="doc-p">When you select many items, the bulk operation dialog is scrollable to keep the Execute button always visible at the bottom of the screen. Use this to safely manage large selections without losing sight of the action buttons.</p>
 
       <div class="sub-heading">Managing Locations</div>
       <p class="doc-p">The location dropdown in both the Add Lot form and the Move dialog includes a <strong>Custom...</strong> option and an <strong>— Edit List —</strong> option. Custom locations you add are saved and shared across all modules. A location that still has lots assigned to it cannot be removed.</p>
@@ -381,7 +382,7 @@
       <p class="doc-p">A record of delivered orders. Shows customer, blueprint, quality tier, trade agreed, and delivery date. Filter by date range to scope to a specific period.</p>
 
       <div class="sub-heading">Report 5 — Crafted Items</div>
-      <p class="doc-p">A full log of all crafting jobs from The Forge. Shows item name, quality tier, and the materials used with their average quality. Useful for reviewing craft history and verifying what was made for which order.</p>
+      <p class="doc-p">A full log of all crafting jobs from The Forge. Shows item name, quality tier, and the materials used with their average quality. For armor, the armor slot (Core, Arms, Legs, etc.) is included in the item name. Useful for reviewing craft history and verifying what was made for which order.</p>
 
     </div>
   </div>
@@ -469,11 +470,21 @@
       </ul>
 
       <div class="sub-heading">Ownership and Tracking Flags</div>
-      <p class="doc-p">Your Owned and Tracked flags are preserved across syncs. Each blueprint is matched by its stable Wiki UUID, so a patch-day re-sync will not reset your ownership data. Only blueprints that are removed entirely from the game will lose their flags.</p>
+      <p class="doc-p">Your Owned and Tracked flags are preserved across syncs. Each blueprint is matched by its stable Wiki UUID, so a patch-day re-sync will not reset your ownership data. Only blueprints that are removed entirely from the game will lose their flags. This preservation happens automatically during every sync — no manual action required.</p>
 
       <div class="sub-heading">Running a Sync</div>
       <p class="doc-p">Click <strong>Sync Blueprints</strong>. The module makes approximately 11 API requests in sequence, showing progress for each page. When complete, a results summary shows how many blueprints were imported, updated, and skipped. The sync history panel below records the last 20 syncs.</p>
       <div class="tip"><p><strong>After syncing:</strong> Open Blueprint Database and mark your owned blueprints. If you craft for customers, also check that any mission-locked blueprints you own are flagged correctly.</p></div>
+
+      <div class="sub-heading">Backup & Restore</div>
+      <p class="doc-p">The Backup & Restore section lets you export and restore your data independently. This is useful for recovering from sync issues or keeping separate dated backups.</p>
+      <ul class="doc-list">
+        <li><strong>Export Blueprints</strong> — saves all blueprints, ownership flags, and tracking data to a JSON file. Use this before a major sync if you want a fallback, or to create dated backups.</li>
+        <li><strong>Restore Blueprints</strong> — loads a previously exported blueprints backup. All current blueprint data is replaced. Requires confirmation.</li>
+        <li><strong>Export Materials</strong> — saves all material lots and custom storage locations to a JSON file.</li>
+        <li><strong>Restore Materials</strong> — loads a previously exported materials backup. Allows you to fix blueprint issues without affecting your ore inventory. Requires confirmation.</li>
+      </ul>
+      <div class="tip"><p><strong>Tip:</strong> Export both blueprints and materials before major changes. Store backups with dates (e.g., <em>forgeworks-blueprints-backup-2026-07-25.json</em>) so you can quickly identify which versions to restore.</p></div>
 
       <div class="sub-heading">API Status</div>
       <p class="doc-p">The status card shows the Wiki API connectivity check on load. If it shows an error, your internet connection may be unavailable, or the Wiki API may be temporarily down. Syncing is blocked when the API is unreachable.</p>
@@ -491,16 +502,19 @@
       <p class="section-intro">Starting in the 4.8 patch, TI Forgeworks will support crafting of ship components alongside armor and weapons. Components are categorized by <strong>type</strong>, <strong>class</strong>, <strong>grade</strong>, and <strong>size</strong>, with their own crafting recipes and quality tier requirements.</p>
 
       <div class="sub-heading">Component Types</div>
-      <p class="doc-p">Each component belongs to one of ten functional types:</p>
+      <p class="doc-p">Each component belongs to one of the supported functional types:</p>
       <table class="kv-table">
         <thead><tr><th>Type</th><th>Description</th></tr></thead>
         <tbody>
           <tr><td>Cooler</td><td>Thermal management systems. Higher quality reduces ship heat signature.</td></tr>
+          <tr><td>Fuel Intake</td><td>Fuel gathering systems for atmospheric refueling. Quality affects intake speed and efficiency.</td></tr>
+          <tr><td>Fuel Tank</td><td>Onboard fuel storage. Quality affects capacity and fuel stability.</td></tr>
           <tr><td>Mining Laser</td><td>Mining extraction tools. Quality affects extraction efficiency and yield.</td></tr>
           <tr><td>Power Plant</td><td>Core energy generation. Quality improves power output and efficiency.</td></tr>
           <tr><td>Quantum Drive</td><td>Jump drive systems. Quality affects jump range and charge speed.</td></tr>
           <tr><td>Radar</td><td>Sensor and detection systems. Quality improves detection range and accuracy.</td></tr>
-          <tr><td>Refuelling Probe</td><td>In-flight refueling equipment. Quality affects transfer speed and range.</td></tr>
+          <tr><td>Refueling Nozzle</td><td>In-flight refueling probe. Quality affects transfer speed and range.</td></tr>
+          <tr><td>Refuelling Probe</td><td>Alternative in-flight refueling equipment. Quality affects transfer speed and range.</td></tr>
           <tr><td>Salvage Equipment</td><td>Ship salvage extraction gear. Quality affects processing speed and yields.</td></tr>
           <tr><td>Shield Generator</td><td>Protective energy barriers. Quality improves shield strength and recharge.</td></tr>
           <tr><td>Ship Weapon</td><td>Mounted offensive systems. Quality affects damage output and fire rate.</td></tr>
