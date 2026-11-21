@@ -456,7 +456,7 @@ function checkReady(bp,qty=1){
   const chk=band=>nonAsl.every(ing=>{
     const b=getBands(ing.name);
     const av=band==='BASE'?b.b500:band==='700'?b.b700:band==='800'?b.b800:b.b900;
-    return av>=(ing.qty*qty*100);
+    return av>=(ing.qty*qty*(GEM_NAMES.has(ing.name)?1:100));
   });
   return{rBASE:chk('BASE'),r700:chk('700'),r800:chk('800'),r900:chk('900')};
 }
