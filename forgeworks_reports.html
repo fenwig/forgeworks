@@ -91,6 +91,7 @@
 
   /* quality band values */
   .band-val{font-family:'Share Tech Mono',monospace;font-size:14px;font-weight:700;}
+  .band-500{color:var(--rpt-700);}
   .band-700{color:var(--rpt-700);}
   .band-800{color:var(--rpt-800);}
   .band-900{color:var(--rpt-900);}
@@ -139,6 +140,13 @@
   .rpt-table th:nth-child(2), .rpt-table td:nth-child(2){width:105px;}
   .rpt-table th:nth-child(3), .rpt-table td:nth-child(3){width:105px;}
   .rpt-table th:nth-child(4), .rpt-table td:nth-child(4){width:105px;}
+
+  /* 5-column Materials Available table: Material | 500+ | 700+ | 800+ | 900+ */
+  .rpt-table-5 th:first-child, .rpt-table-5 td:first-child{width:200px;}
+  .rpt-table-5 th:nth-child(2), .rpt-table-5 td:nth-child(2),
+  .rpt-table-5 th:nth-child(3), .rpt-table-5 td:nth-child(3),
+  .rpt-table-5 th:nth-child(4), .rpt-table-5 td:nth-child(4),
+  .rpt-table-5 th:nth-child(5), .rpt-table-5 td:nth-child(5){width:93px;}
 
   /* 3-column tables (Orders/Crafted Items) */
   .rpt-full-table th:first-child, .rpt-full-table td:first-child{width:280px;text-align:left;}
@@ -398,11 +406,12 @@ function buildReport1(){
   const dateNote=hasFilter?`filtered ${from||'…'} → ${to||'…'}`:'';
   function tbl(items,isGem){
     if(!items.length)return'<div class="empty-state">No qualifying materials</div>';
-    return`<table class="rpt-table"><thead><tr>
-      <th>Material</th><th class="num">700+</th><th class="num">800+</th><th class="num">900+</th>
+    return`<table class="rpt-table rpt-table-5"><thead><tr>
+      <th>Material</th><th class="num">500+</th><th class="num">700+</th><th class="num">800+</th><th class="num">900+</th>
     </tr></thead><tbody>`+items.map(({ore,lots})=>{
-      const t7=bandQty(lots,700),t8=bandQty(lots,800),t9=bandQty(lots,900);
+      const t5=lots.filter(l=>l.quality>=500).reduce((s,l)=>s+l.qty,0),t7=bandQty(lots,700),t8=bandQty(lots,800),t9=bandQty(lots,900);
       return`<tr><td><span class="mat-name">${ore}</span></td>
+        <td class="num"><span class="${t5>0?'band-val band-500':'band-nil'}">${t5>0?formatQty(t5,isGem):'—'}</span></td>
         <td class="num"><span class="${t7>0?'band-val band-700':'band-nil'}">${t7>0?formatQty(t7,isGem):'—'}</span></td>
         <td class="num"><span class="${t8>0?'band-val band-800':'band-nil'}">${t8>0?formatQty(t8,isGem):'—'}</span></td>
         <td class="num"><span class="${t9>0?'band-val band-900':'band-nil'}">${t9>0?formatQty(t9,isGem):'—'}</span></td>
