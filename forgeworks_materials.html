@@ -166,6 +166,7 @@
   <button class="action-btn-primary" onclick="openAddForm()">+ Add Lot</button>
   <button class="action-btn-secondary" onclick="navToModule('forgeworks_ocr.html')">OCR Input</button>
   <button class="action-btn-secondary" onclick="navToModule('forgeworks_acquisition.html')">Add Bulk Material</button>
+  <button class="action-btn-secondary" onclick="openImportCsv()">Import CSV</button>
 </div>
 
 <div class="filter-bar">
@@ -337,6 +338,28 @@
     <div class="form-footer">
       <button class="btn-cancel" onclick="closeConfirmDialog()">Cancel</button>
       <button class="btn-save" onclick="executeConfirmedAction()" style="background:var(--tmi-gold);">CONFIRM</button>
+    </div>
+  </div>
+</div>
+
+<!-- IMPORT CSV overlay -->
+<div class="form-overlay" id="import-overlay">
+  <div class="form-panel" style="width:520px;">
+    <div class="form-header">
+      <span class="form-title">Import Inventory CSV</span>
+      <button class="form-close" onclick="closeImportCsv()">✕</button>
+    </div>
+    <div class="form-body">
+      <p style="font-size:14px;color:var(--tmi-text-secondary);line-height:1.6;margin-bottom:10px;">
+        CSV columns: <strong>name, quality, quantity</strong>. Ore quantity in SCU (decimals allowed), gems as a whole number.
+        The file is your <strong>complete</strong> inventory: all existing lots are deleted and replaced. Lots are placed at the default location (<span id="import-loc"></span>).
+      </p>
+      <input type="file" id="import-file" accept=".csv,text/csv,text/plain" onchange="handleImportFile(this)" style="color:var(--tmi-text-secondary);font-size:14px;margin-bottom:12px;">
+      <div id="import-preview" style="max-height:300px;overflow-y:auto;"></div>
+    </div>
+    <div class="form-footer">
+      <button class="btn-cancel" onclick="closeImportCsv()">Cancel</button>
+      <button class="btn-save" id="import-confirm" onclick="confirmImportCsv()" disabled style="opacity:0.4;cursor:not-allowed;">Replace Inventory</button>
     </div>
   </div>
 </div>
@@ -755,6 +778,119 @@ function saveLot(){
   lots.push({id:nextId++,ore,quality,qty,location,hand_mined,date:today()});
   persist();
   closeAddForm();
+  renderTable();
+}
+
+// ── IMPORT CSV (full inventory replace) ───────────────────────────────────────
+
+let importPending=null; // {lots:[...]} ready to commit, or null
+
+function escHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+// Minimal CSV parser: quoted fields, escaped quotes, CRLF/LF, auto-detects , ; or tab delimiter
+function parseCsv(text){
+  text=text.replace(/^﻿/,'');
+  const firstLine=text.split(/\r?\n/).find(l=>l.trim()!=='')||'';
+  const delim=[',',';','\t'].map(d=>[d,(firstLine.match(new RegExp(d==='\t'?'\t':'\\'+d,'g'))||[]).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  const rows=[];let row=[],cur='',inQ=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(inQ){
+      if(c==='"'){ if(text[i+1]==='"'){cur+='"';i++;} else inQ=false; }
+      else cur+=c;
+    } else if(c==='"') inQ=true;
+    else if(c===delim){row.push(cur);cur='';}
+    else if(c==='\n'||c==='\r'){
+      if(c==='\r'&&text[i+1]==='\n') i++;
+      row.push(cur);cur='';rows.push(row);row=[];
+    } else cur+=c;
+  }
+  if(cur!==''||row.length){row.push(cur);rows.push(row);}
+  return rows;
+}
+
+// Turns parsed rows into valid lots + rejected rows. Pure function (no DOM / storage).
+function buildImportLots(rows,location,dateStr){
+  const out=[],rejected=[];
+  rows.forEach((r,idx)=>{
+    const lineNo=idx+1;
+    if(r.every(c=>String(c).trim()==='')) return;           // blank line
+    const name=String(r[0]||'').trim().toLowerCase();
+    const qStr=String(r[1]||'').trim(),nStr=String(r[2]||'').trim().replace(',','.');
+    if(idx===0&&qStr!==''&&isNaN(Number(qStr))) return;     // header row
+    const isGem=GEM_NAMES.has(name);
+    if(!isGem&&!ALL_ORES.includes(name)){rejected.push({lineNo,raw:r.join(', '),why:'unknown name "'+(r[0]||'').trim()+'"'});return;}
+    const quality=Number(qStr);
+    if(qStr===''||!Number.isInteger(quality)||quality<1||quality>1000){rejected.push({lineNo,raw:r.join(', '),why:'quality must be a whole number 1-1000'});return;}
+    const q=Number(nStr);
+    if(nStr===''||isNaN(q)||q<=0){rejected.push({lineNo,raw:r.join(', '),why:'quantity must be a positive number'});return;}
+    let qty;
+    if(isGem){
+      if(!Number.isInteger(q)){rejected.push({lineNo,raw:r.join(', '),why:'gem quantity must be a whole number'});return;}
+      qty=q;
+    } else {
+      qty=Math.round(q*100);                                  // SCU -> cSCU
+      if(qty<1){rejected.push({lineNo,raw:r.join(', '),why:'quantity below 0.01 SCU'});return;}
+    }
+    out.push({ore:name,quality,qty,location,hand_mined:isGem,date:dateStr});
+  });
+  return {lots:out,rejected};
+}
+
+function openImportCsv(){
+  importPending=null;
+  document.getElementById('import-file').value='';
+  document.getElementById('import-preview').innerHTML='';
+  document.getElementById('import-loc').textContent=DEFAULT_LOC;
+  setImportConfirmEnabled(false);
+  document.getElementById('import-overlay').classList.add('open');
+}
+function closeImportCsv(){importPending=null;document.getElementById('import-overlay').classList.remove('open');}
+function setImportConfirmEnabled(on){
+  const b=document.getElementById('import-confirm');
+  b.disabled=!on;b.style.opacity=on?'1':'0.4';b.style.cursor=on?'pointer':'not-allowed';
+}
+
+function handleImportFile(input){
+  const f=input.files&&input.files[0];
+  importPending=null;setImportConfirmEnabled(false);
+  if(!f) return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    const res=buildImportLots(parseCsv(String(reader.result||'')),DEFAULT_LOC,today());
+    const prev=document.getElementById('import-preview');
+    const oreLots=res.lots.filter(l=>!l.hand_mined),gemLots=res.lots.filter(l=>l.hand_mined);
+    const scu=(oreLots.reduce((s,l)=>s+l.qty,0)/100).toFixed(2);
+    const gems=gemLots.reduce((s,l)=>s+l.qty,0);
+    let html='';
+    if(!res.lots.length){
+      html+='<div class="info-line warn-line">No valid rows found. Nothing will be changed.</div>';
+    } else {
+      importPending={lots:res.lots};
+      html+=`<div class="info-line warn-line">This will DELETE all <strong>${lots.length}</strong> existing lot${lots.length!==1?'s':''} and replace them with:</div>`;
+      html+=`<div class="info-line">Ore lots: <strong>${oreLots.length}</strong> (${scu} SCU)</div>`;
+      html+=`<div class="info-line">Gem lots: <strong>${gemLots.length}</strong> (${gems} gems)</div>`;
+      setImportConfirmEnabled(true);
+    }
+    if(res.rejected.length){
+      html+=`<div class="info-line warn-line" style="margin-top:10px;">${res.rejected.length} row${res.rejected.length!==1?'s':''} rejected (will be skipped):</div>`;
+      html+=res.rejected.slice(0,25).map(r=>`<div class="info-line" style="color:var(--tmi-text-dim);">Line ${r.lineNo}: ${escHtml(r.raw)} — ${escHtml(r.why)}</div>`).join('');
+      if(res.rejected.length>25) html+=`<div class="info-line" style="color:var(--tmi-text-dim);">…and ${res.rejected.length-25} more</div>`;
+    }
+    prev.innerHTML=html;
+  };
+  reader.onerror=()=>{document.getElementById('import-preview').innerHTML='<div class="info-line warn-line">Could not read file.</div>';};
+  reader.readAsText(f);
+}
+
+function confirmImportCsv(){
+  if(!importPending||!importPending.lots.length) return;
+  let id=1;
+  lots=importPending.lots.map(l=>({id:id++,...l}));
+  nextId=id;
+  selectedIds=new Set();
+  persist();
+  closeImportCsv();
   renderTable();
 }
 
