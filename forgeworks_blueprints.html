@@ -455,7 +455,7 @@ function checkReady(bp,qty=1){
   if(!aslOk) return{rBASE:false,r700:false,r800:false,r900:false};
   const chk=band=>nonAsl.every(ing=>{
     const b=getBands(ing.name);
-    const av=band==='BASE'?b.b500:band==='700'?b.b700:band==='800'?b.b800:b.b900;
+    const av=band==='BASE'?(bp.type==='ShipComponent'?b.total500plus:b.b500):band==='700'?b.b700:band==='800'?b.b800:b.b900;
     return av>=(ing.qty*qty*(GEM_NAMES.has(ing.name)?1:100));
   });
   return{rBASE:chk('BASE'),r700:chk('700'),r800:chk('800'),r900:chk('900')};
@@ -685,7 +685,7 @@ function renderTracker(){
       const b=getBands(ing.name);
       const tierCols=[500,700,800,900].map(tier=>{
         const isEff=effectiveTiers.includes(tier);
-        const bv=tier===500?b.b500:tier===700?b.b700:tier===800?b.b800:b.b900;
+        const bv=tier===500?(bp.type==='ShipComponent'?b.total500plus:b.b500):tier===700?b.b700:tier===800?b.b800:b.b900;
         const suf=(isGem?bv:bv/100)>=need;
         const valCls=isEff?(suf?'ok':'short'):'dim';
         const tierLbl=tier===500?'BASE':tier+'+';
@@ -777,21 +777,22 @@ function renderNeeds(){
     const bpOrders=activeOrders.filter(o=>o.bpId===bp.id);
     bp.ingredients.forEach(ing=>{
       const isAsl=ing.name==='aslarite';
-      if(!needs[ing.name]) needs[ing.name]={isAsl,isGem:GEM_NAMES.has(ing.name),n500:0,n700:0,n800:0,n900:0,nAsl:0};
+      if(!needs[ing.name]) needs[ing.name]={isAsl,isGem:GEM_NAMES.has(ing.name),n500:0,n500c:0,n700:0,n800:0,n900:0,nAsl:0};
       if(isAsl){
         const total=(t.personal?1:0)+bpOrders.reduce((s,o)=>s+o.qty,0);
         needs[ing.name].nAsl+=ing.qty*total;
       } else {
         let tiers=t.tiers||['700','800','900'];
         tiers=tiers.map(tier=>String(tier));
+        const k500=bp.type==='ShipComponent'?'n500c':'n500'; // components: BASE = 500+ (any higher quality)
         if(t.personal){
-          if(tiers.includes('BASE')) needs[ing.name].n500+=ing.qty;
+          if(tiers.includes('BASE')) needs[ing.name][k500]+=ing.qty;
           if(tiers.includes('700')) needs[ing.name].n700+=ing.qty;
           if(tiers.includes('800')) needs[ing.name].n800+=ing.qty;
           if(tiers.includes('900')) needs[ing.name].n900+=ing.qty;
         }
         bpOrders.forEach(o=>{
-          if(o.quality===500) needs[ing.name].n500+=ing.qty*o.qty;
+          if(o.quality===500) needs[ing.name][k500]+=ing.qty*o.qty;
           else if(o.quality===700) needs[ing.name].n700+=ing.qty*o.qty;
           else if(o.quality===800) needs[ing.name].n800+=ing.qty*o.qty;
           else needs[ing.name].n900+=ing.qty*o.qty;
@@ -820,15 +821,25 @@ function renderNeeds(){
       </tr>`;
     }
 
-    const bandData=[['500',info.n500,b.b500],['700',info.n700,b.b700],['800',info.n800,b.b800],['900',info.n900,b.b900]];
-    const cells=bandData.map(([band,need,have])=>{
+    const calc=(need,have)=>{
       const safeNeed=isNaN(need)?0:(need||0);
       const safeHave=info.isGem?(isNaN(have)?0:(have||0)):(isNaN(have)?0:(have||0))/100;
-      const diff=safeHave-safeNeed;
-      const haveCls=diff>=0?'need-ok':'need-short';
-      const haveColor=haveCls==='need-ok'?'var(--tmi-success)':'var(--tmi-danger)';
-      if(safeNeed===0) return`<td class="band-cell need-zero">—</td><td class="band-cell need-zero">—</td>`;
-      return`<td class="band-cell" style="font-weight:700">${formatQty(safeNeed,info.isGem)}</td><td class="band-cell ${haveCls}" style="font-weight:700">${formatQty(safeHave,info.isGem,haveColor)}</td>`;
+      const haveColor=(safeHave-safeNeed)>=0?'var(--tmi-success)':'var(--tmi-danger)';
+      return{safeNeed,safeHave,haveCls:(safeHave-safeNeed)>=0?'need-ok':'need-short',haveColor};
+    };
+    // BASE column: armor/weapon need compares to 500-699; component need compares to all 500+
+    const cmpTag='<span style="font-size:9px;color:var(--tmi-text-dim);margin-right:4px">CMP</span>';
+    const baseLines=[];
+    if(info.n500>0) baseLines.push({r:calc(info.n500,b.b500),tag:''});
+    if(info.n500c>0) baseLines.push({r:calc(info.n500c,b.total500plus),tag:baseLines.length||info.n500>0?cmpTag:''});
+    const baseCells=baseLines.length
+      ?`<td class="band-cell" style="font-weight:700">${baseLines.map(l=>`<div>${l.tag}${formatQty(l.r.safeNeed,info.isGem)}</div>`).join('')}</td><td class="band-cell" style="font-weight:700">${baseLines.map(l=>`<div class="${l.r.haveCls}">${formatQty(l.r.safeHave,info.isGem,l.r.haveColor)}</div>`).join('')}</td>`
+      :`<td class="band-cell need-zero">—</td><td class="band-cell need-zero">—</td>`;
+    const otherBands=[[info.n700,b.b700],[info.n800,b.b800],[info.n900,b.b900]];
+    const cells=baseCells+otherBands.map(([need,have])=>{
+      const r=calc(need,have);
+      if(r.safeNeed===0) return`<td class="band-cell need-zero">—</td><td class="band-cell need-zero">—</td>`;
+      return`<td class="band-cell" style="font-weight:700">${formatQty(r.safeNeed,info.isGem)}</td><td class="band-cell ${r.haveCls}" style="font-weight:700">${formatQty(r.safeHave,info.isGem,r.haveColor)}</td>`;
     }).join('');
 
     return`<tr>
