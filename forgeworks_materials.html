@@ -935,7 +935,8 @@ function showConfirmDialog(action,data=null){
     document.getElementById('confirm-input-area').style.display='block';
     document.getElementById('confirm-input-area').innerHTML=
       `<div class="form-row"><label class="form-lbl">New Location</label>`+
-      `<select class="form-select" id="confirm-move-loc"></select></div>`;
+      `<select class="form-select" id="confirm-move-loc" onchange="applyMoveLoc()"></select>`+
+      `<input class="form-input" id="confirm-move-custom" type="text" placeholder="Enter location" style="display:none;margin-top:6px;"></div>`;
     buildLocOptions('confirm-move-loc');
   } else if(action==='delete'){
     const sel=lots.filter(l=>selectedIds.has(l.id));
@@ -984,7 +985,11 @@ function executeConfirmedAction(){
       break;
     }
     case 'move': {
-      const newLoc=document.getElementById('confirm-move-loc').value;
+      let newLoc=document.getElementById('confirm-move-loc').value;
+      if(newLoc==='custom'){
+        newLoc=(document.getElementById('confirm-move-custom').value||'').trim()||DEFAULT_LOC;
+        addCustomLocation(newLoc);
+      } else if(newLoc==='edit_list') newLoc=DEFAULT_LOC;
       doExecuteMove(newLoc);
       break;
     }
@@ -1078,9 +1083,9 @@ function doExecuteSplit(splitAmountCSCU){
 // ── MOVE ──────────────────────────────────────────────────────────────────────
 
 function applyMoveLoc(){
-  const sel=document.getElementById('move-loc-preset').value;
-  if(sel==='edit_list'){openEditLocations('move-loc-preset','move-loc-custom');return;}
-  const custom=document.getElementById('move-loc-custom');
+  const sel=document.getElementById('confirm-move-loc').value;
+  if(sel==='edit_list'){openEditLocations('confirm-move-loc','confirm-move-custom');return;}
+  const custom=document.getElementById('confirm-move-custom');
   if(sel==='custom'){custom.style.display='block';custom.focus();}
   else custom.style.display='none';
 }
