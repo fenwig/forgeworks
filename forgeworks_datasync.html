@@ -295,6 +295,15 @@ const COMPONENT_TYPES = new Set([
   'RefuellingProbe','RefuelingNozzle'
 ]);
 
+// Component types that need their own display label
+const EXTRA_COMPONENTS = {
+  'MiningModifier': 'Mining Module',
+  'Container':      'Ore Pod',
+  'DockingCollar':  'Docking Collar',
+  'SalvageHead':    'Tractor Beam',
+  'Gadget':         'Mining Gadget',
+};
+
 const GRADE_MAP = {'1':'A','2':'B','3':'C','4':'D','5':'E'};
 
 function resolveType(apiType, subType) {
@@ -303,7 +312,8 @@ function resolveType(apiType, subType) {
   if (apiType === 'WeaponPersonal') return 'Weapon';
   if (apiType === 'WeaponAttachment' && subType === 'Magazine') return 'Ammunition';
   if (apiType.toLowerCase().includes('ammo')) return 'Ammunition';
-  if (COMPONENT_TYPES.has(apiType)) return 'ShipComponent';
+  if (apiType === 'Container' && subType !== 'Cargo') return null;
+  if (COMPONENT_TYPES.has(apiType) || apiType in EXTRA_COMPONENTS) return 'ShipComponent';
   return null;
 }
 
@@ -368,17 +378,20 @@ function mapBlueprint(x, item, unlockable) {
   const slot = resolveSlot(apiType);
   const { base, finish, weapon_type } = parseName(name, slot, type);
   const meta = (type === 'ShipComponent') ? {
-    component_type:  apiType.replace(/([a-z])([A-Z])/g, '$1 $2'),
+    component_type:  EXTRA_COMPONENTS[apiType] || apiType.replace(/([a-z])([A-Z])/g, '$1 $2'),
     component_class: item.componentClass || null,
     component_grade: GRADE_MAP[item.grade] || item.grade || null,
     component_size:  item.size ?? null,
     manufacturer:    item.manufacturerCode || null,
   } : {};
 
+  // The type label is shown after the name, so don't repeat it
+  const shortName = apiType in EXTRA_COMPONENTS ? base.replace(/ (Module|Ore Pod|Tractor Beam)$/, '') : base;
+
   return {
     id:          0, // set by assignStableIds()
     uuid:        x.guid,
-    base:        base || name,
+    base:        shortName || name,
     slot,
     type,
     category:    null,
