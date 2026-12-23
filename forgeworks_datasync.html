@@ -160,6 +160,27 @@
       </div>
     </div>
 
+    <!-- IMPORT FROM FILE -->
+    <div class="sync-panel">
+      <div class="sync-desc">
+        <strong>Import from file</strong> — use this when the Wiki API is behind the current patch.
+        Select all three SCMDB files at once: <strong>crafting_blueprints</strong>, <strong>crafting_items</strong> and <strong>merged</strong>.
+        You will see a summary of the changes before anything is saved.
+      </div>
+      <div class="sync-controls">
+        <button class="btn-sync" onclick="el('scmdbInput').click()">IMPORT FROM FILE</button>
+        <input type="file" id="scmdbInput" accept=".json" multiple style="display:none" onchange="previewImport(event)">
+        <div class="sync-hint" id="importHint"></div>
+      </div>
+      <div id="importPreview" style="display:none;margin-top:16px">
+        <div class="about-text" id="importSummary" style="max-height:320px;overflow-y:auto;margin-bottom:12px"></div>
+        <div class="sync-controls">
+          <button class="btn-sync" onclick="applyImport()">APPLY IMPORT</button>
+          <button class="hdr-btn" onclick="cancelImport()">Cancel</button>
+        </div>
+      </div>
+    </div>
+
     <!-- RESULTS -->
     <div class="results-panel" id="resultsPanel">
       <div class="results-title">Sync Complete</div>
@@ -183,7 +204,7 @@
           <li>Ingredient quantities are stored and displayed in <strong>SCU</strong> (StandardCargoUnit) as provided by the API.</li>
           <li><strong>Armor category</strong> (Combat, Cosmonaut, Engineer, etc.) is not available from the API — set it manually in Blueprint Database after syncing.</li>
           <li>After a sync, open <strong>Blueprint Database</strong> to review imported blueprints and mark items as owned.</li>
-          <li>Owned and tracked flags are preserved across re-syncs. Each blueprint is matched by its stable Wiki UUID, so a patch-day refresh will not lose your ownership data. Only blueprints removed entirely from the game will lose their flags.</li>
+          <li>Owned and tracked flags are preserved across re-syncs. Each blueprint is matched by its stable Wiki UUID, so a patch-day refresh will not lose your ownership data. Blueprints you own, track or have ordered are kept even if the source no longer lists them.</li>
         </ul>
       </div>
     </div>
@@ -227,6 +248,29 @@
 <script>
 const API_BASE = 'https://api.star-citizen.wiki/api/v2/blueprints';
 const PER_PAGE = 100;
+
+// Known duplicate blueprints, excluded from both sync and file import
+const BLOCKED_UUIDS = new Set([
+  "a80d62fb-6742-408b-9328-0d833511f4c1",
+  "bf79619f-f10b-4f57-bd79-59f308e85e0f",
+  "ea73da29-d597-4930-91ac-846310561bb0",
+  "fce03855-b03a-490b-8d33-017ad86ef6c7",
+  "95462935-01f4-433e-ba74-05ab58884667",
+  "0db54db1-d325-48b1-94e3-e110f1fd724a",
+  "ac477c55-78c8-4f7b-acc8-b9b6a6df2837",
+  "d0d47aec-82ae-4a0b-866c-df86f5fba6d3",
+  "0ebb9a7a-cc06-4f34-913c-3be7e4237374",
+  "fa5951a5-5063-49c8-8f4c-a6b341801aea",
+  "bb511044-6590-4e19-b077-a347cad104fa"
+]);
+
+// Source ingredient names that differ from the names the other modules use
+const INGREDIENT_ALIASES = { 'saldynium (ore)': 'saldynium' };
+
+function ingredientName(raw) {
+  const name = (raw || '').toLowerCase();
+  return INGREDIENT_ALIASES[name] || name;
+}
 
 // ── Type / slot / weight maps ──────────────────────────────────────────────
 
@@ -374,7 +418,7 @@ function mapBlueprint(record, newId) {
     has_mission: unlocking_missions_count > 0,
     meta,
     ingredients: (ingredients || []).map(ing => {
-      const name = ing.name.toLowerCase();
+      const name = ingredientName(ing.name);
       const isGem = GEM_NAMES.has(name);
       const forceQuantity = name === 'dolivine'; // API provides quantity_scu for Dolivine, not quantity
       return {
@@ -446,19 +490,7 @@ async function startSync() {
 
   const blueprints   = [];
   const skippedTypes = {};
-  const blockedUUIDs = new Set([
-    "a80d62fb-6742-408b-9328-0d833511f4c1",
-    "bf79619f-f10b-4f57-bd79-59f308e85e0f",
-    "ea73da29-d597-4930-91ac-846310561bb0",
-    "fce03855-b03a-490b-8d33-017ad86ef6c7",
-    "95462935-01f4-433e-ba74-05ab58884667",
-    "0db54db1-d325-48b1-94e3-e110f1fd724a",
-    "ac477c55-78c8-4f7b-acc8-b9b6a6df2837",
-    "d0d47aec-82ae-4a0b-866c-df86f5fba6d3",
-    "0ebb9a7a-cc06-4f34-913c-3be7e4237374",
-    "fa5951a5-5063-49c8-8f4c-a6b341801aea",
-    "bb511044-6590-4e19-b077-a347cad104fa"
-  ]);
+  const blockedUUIDs = BLOCKED_UUIDS;
   let skipped        = 0;
   let gameVersion    = '—';
 
@@ -518,50 +550,12 @@ async function startSync() {
       }
     }
 
-    // Preserve tracking flags across re-syncs using stable API uuid as bridge.
-    // Old tracking is keyed by numeric id; new ids differ after a patch update.
-    // We carry flags forward by matching each blueprint's uuid to its new id.
-    const oldBlueprints  = JSON.parse(localStorage.getItem('forgex-blueprints') || '[]');
-    const oldTracking    = JSON.parse(localStorage.getItem('forgex-tracking')   || '{}');
-    const oldOwnedArray  = JSON.parse(localStorage.getItem('forgex-owned')      || '[]');
-    const oldActiveOrders = localStorage.getItem('forgex-active-orders'); // preserve as-is (keyed by order id, not bp id)
-    const oldCraftingLog  = localStorage.getItem('forgex-crafting-log');  // preserve as-is
+    // Blueprints already loaded keep their ids, so tracking, owned flags,
+    // orders and the crafting log still point at the right items.
+    const { preserved, kept } = assignStableIds(blueprints);
+    if (kept.length) log(`Kept ${kept.length} owned, tracked or ordered blueprints missing from the API.`, 'warn');
 
-    // Build UUID → tracking flags map
-    const uuidToFlags = {};
-    for (const bp of oldBlueprints) {
-      if (bp.uuid && oldTracking[bp.id] !== undefined) {
-        uuidToFlags[bp.uuid] = oldTracking[bp.id];
-      }
-    }
-
-    // Build UUID → owned status map
-    const uuidToOwned = {};
-    for (const bp of oldBlueprints) {
-      if (bp.uuid && oldOwnedArray.includes(bp.id)) {
-        uuidToOwned[bp.uuid] = true;
-      }
-    }
-
-    const newTracking = {};
-    const newOwnedIds = [];
-    let preserved = 0;
-    for (const bp of blueprints) {
-      if (bp.uuid && uuidToFlags[bp.uuid] !== undefined) {
-        newTracking[bp.id] = uuidToFlags[bp.uuid];
-        preserved++;
-      }
-      if (bp.uuid && uuidToOwned[bp.uuid]) {
-        newOwnedIds.push(bp.id);
-      }
-    }
-
-    // Save everything
     localStorage.setItem('forgex-blueprints', JSON.stringify(blueprints));
-    localStorage.setItem('forgex-tracking', JSON.stringify(newTracking));
-    localStorage.setItem('forgex-owned', JSON.stringify(newOwnedIds));
-    if (oldActiveOrders) localStorage.setItem('forgex-active-orders', oldActiveOrders);
-    if (oldCraftingLog)  localStorage.setItem('forgex-crafting-log',  oldCraftingLog);
 
     const meta = { date: new Date().toISOString().slice(0, 10), gameVersion, count: blueprints.length };
     localStorage.setItem('forgex-sync-meta', JSON.stringify(meta));
@@ -598,6 +592,222 @@ async function startSync() {
   } finally {
     btn.disabled = false;
   }
+}
+
+// ── Stable ids ─────────────────────────────────────────────────────────────
+
+function readStored(key, fallback) {
+  return JSON.parse(localStorage.getItem(key) || fallback);
+}
+
+function bpLabel(bp) {
+  return [bp.base, bp.slot, bp.finish, bp.weapon_type].filter(Boolean).join(' ');
+}
+
+// Updates `list` in place: known uuids keep their old id (and user-set fields),
+// new ones get unused ids, and old blueprints still in use are appended.
+function assignStableIds(list) {
+  const oldBlueprints = readStored('forgex-blueprints', '[]');
+  const tracking      = readStored('forgex-tracking', '{}');
+  const owned         = new Set(readStored('forgex-owned', '[]').map(Number));
+
+  // Blueprint ids used by orders and the crafting log
+  const inUse = new Set();
+  for (const key of ['forgex-active-orders', 'forgex-all-orders', 'forgex-crafting-log']) {
+    const stored = readStored(key, '[]');
+    if (Array.isArray(stored)) stored.forEach(e => { if (e.bpId != null) inUse.add(Number(e.bpId)); });
+  }
+
+  const oldByUuid = new Map(oldBlueprints.filter(b => b.uuid).map(b => [b.uuid, b]));
+  let nextId = Math.max(0, ...oldBlueprints.map(b => b.id), ...owned,
+                        ...Object.keys(tracking).map(Number), ...inUse) + 1;
+
+  const added = [], matched = [], seen = new Set();
+  for (const bp of list) {
+    const old = oldByUuid.get(bp.uuid);
+    if (old) {
+      bp.id        = old.id;
+      bp.category  = old.category;
+      bp.ammo_type = old.ammo_type;
+      bp.capacity  = old.capacity;
+      bp.weight    = bp.weight || old.weight;
+      matched.push([old, bp]);
+    } else {
+      bp.id = nextId++;
+      added.push(bp);
+    }
+    seen.add(bp.id);
+  }
+
+  const removed = [], kept = [];
+  for (const old of oldBlueprints) {
+    if (seen.has(old.id)) continue;
+    if (owned.has(old.id) || tracking[old.id] !== undefined || inUse.has(old.id)) {
+      list.push(old);
+      kept.push(old);
+    } else {
+      removed.push(old);
+    }
+  }
+
+  const preserved = list.filter(b => owned.has(b.id) || tracking[b.id] !== undefined).length;
+  return { added, matched, removed, kept, preserved };
+}
+
+// ── Import from SCMDB files ────────────────────────────────────────────────
+
+let pendingImport = null;
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+
+// Converts an SCMDB blueprint + item into the record shape mapBlueprint() expects
+function mapScmdbBlueprint(x, item, unlockable) {
+  const attachType = item.attachType || '';
+  const bp = mapBlueprint({
+    uuid: x.guid,
+    output_name: x.productName || item.name,
+    output: { type: attachType, sub_type: item.attachSubType || '', grade: item.grade },
+    unlocking_missions_count: unlockable.has(x.guid) ? 1 : 0,
+    ingredients: []
+  }, 0);
+  if (!bp) return null;
+
+  bp.ingredients = (x.tiers?.[0]?.slots || []).map(s => {
+    const o = s.options[0];
+    return { name: ingredientName(o.resourceName || o.itemName), qty: o.quantity || 0 };
+  });
+
+  if (bp.type === 'ShipComponent') {
+    bp.meta = {
+      component_type:  attachType.replace(/([a-z])([A-Z])/g, '$1 $2'),
+      component_class: item.componentClass || null,
+      component_grade: GRADE_MAP[item.grade] || item.grade || null,
+      component_size:  item.size ?? null,
+      manufacturer:    item.manufacturerCode || null,
+    };
+  }
+  return bp;
+}
+
+// Builds the new data set from the three files without saving anything
+function buildImport(bpFile, itemFile, missionFile) {
+  const items = new Map(itemFile.items.map(i => [i.entityClass, i]));
+
+  // A blueprint counts as a mission unlock if a contract references a pool that holds it
+  const contracts = JSON.stringify([missionFile.contracts, missionFile.legacyContracts]);
+  const unlockable = new Set();
+  for (const [poolId, pool] of Object.entries(missionFile.blueprintPools)) {
+    if (contracts.includes(poolId)) pool.blueprints.forEach(b => unlockable.add(b.blueprintRecord));
+  }
+
+  const blueprints = [];
+  let skipped = 0;
+  for (const x of bpFile.blueprints) {
+    const item = items.get(x.productEntityClass);
+    const bp = item && !BLOCKED_UUIDS.has(x.guid) ? mapScmdbBlueprint(x, item, unlockable) : null;
+    if (bp && bp.base) blueprints.push(bp);
+    else skipped++;
+  }
+
+  const result = assignStableIds(blueprints);
+
+  const recipe = r => (r.ingredients || []).map(i => `${i.name} ${i.qty}`).sort().join(', ');
+  const changed = [];
+  for (const [old, bp] of result.matched) {
+    const diffs = [];
+    if (recipe(old) !== recipe(bp)) diffs.push(`recipe: ${recipe(old)} → ${recipe(bp)}`);
+    if (!!old.has_mission !== bp.has_mission) diffs.push(`mission unlock: ${old.has_mission ? 'yes' : 'no'} → ${bp.has_mission ? 'yes' : 'no'}`);
+    for (const k of ['component_class', 'component_size', 'component_grade']) {
+      const a = old.meta?.[k] ?? null, b = bp.meta?.[k] ?? null;
+      if (a !== b) diffs.push(`${k.replace('component_', '')}: ${a ?? 'none'} → ${b ?? 'none'}`);
+    }
+    if (diffs.length) changed.push({ name: bpLabel(bp), diffs });
+  }
+
+  return {
+    blueprints, changed, skipped, gameVersion: bpFile.version,
+    added:   result.added.map(bpLabel),
+    removed: result.removed.map(bpLabel),
+    kept:    result.kept.map(bpLabel)
+  };
+}
+
+async function previewImport(event) {
+  const files = [...event.target.files];
+  event.target.value = ''; // allow the same files to be picked again
+  cancelImport();
+  if (!files.length) return;
+  el('importHint').textContent = 'Reading files...';
+
+  try {
+    let bpFile, itemFile, missionFile;
+    for (const file of files) {
+      const data = JSON.parse(await file.text());
+      if (data.blueprints && data.properties)          bpFile = data;
+      else if (data.items && data.ammoPools)           itemFile = data;
+      else if (data.contracts && data.blueprintPools)  missionFile = data;
+    }
+    if (!bpFile || !itemFile || !missionFile) {
+      throw new Error('Select all three files together: crafting_blueprints, crafting_items and merged.');
+    }
+    const version = bpFile.version;
+    if (!/^[\w.\-]+$/.test(version || '') || itemFile.version !== version || missionFile.version !== version) {
+      throw new Error('The three files are not from the same game version.');
+    }
+
+    pendingImport = buildImport(bpFile, itemFile, missionFile);
+    const p = pendingImport;
+
+    const section = (title, rows) => rows.length
+      ? `<details><summary><strong>${title}: ${rows.length}</strong></summary><ul>${rows.map(r => `<li>${r}</li>`).join('')}</ul></details>`
+      : `<div><strong>${title}: 0</strong></div>`;
+
+    el('importSummary').innerHTML =
+      `<div style="margin-bottom:8px">Game version <strong>${version}</strong> · ${p.blueprints.length} blueprints after import · nothing saved yet</div>` +
+      section('New', p.added.map(esc)) +
+      section('Changed', p.changed.map(c => `${esc(c.name)} — ${esc(c.diffs.join('; '))}`)) +
+      section('Removed', p.removed.map(esc)) +
+      section('Missing from files but kept (owned, tracked or ordered)', p.kept.map(esc));
+    el('importPreview').style.display = 'block';
+    el('importHint').textContent = 'Review the changes, then apply or cancel.';
+  } catch (e) {
+    el('importHint').textContent = 'Import failed: ' + e.message;
+  }
+}
+
+function cancelImport() {
+  pendingImport = null;
+  el('importPreview').style.display = 'none';
+  el('importHint').textContent = '';
+}
+
+function applyImport() {
+  if (!pendingImport) return;
+  const { blueprints, skipped, gameVersion } = pendingImport;
+  const meta = { date: new Date().toISOString().slice(0, 10), gameVersion, count: blueprints.length };
+
+  try {
+    // Ids are unchanged, so tracking and owned flags need no rewrite
+    localStorage.setItem('forgex-blueprints', JSON.stringify(blueprints));
+    localStorage.setItem('forgex-sync-meta', JSON.stringify(meta));
+  } catch (e) {
+    el('importHint').textContent = 'Could not save: ' + e.message;
+    return;
+  }
+
+  const count = type => blueprints.filter(b => b.type === type).length;
+  const syncLog = readStored('forgex-sync-log', '[]');
+  syncLog.unshift({ date: meta.date, count: blueprints.length, skipped, gameVersion,
+    breakdown: { Armor: count('Armor'), Weapon: count('Weapon'), Ammunition: count('Ammunition'), Component: count('ShipComponent') },
+    skippedTypes: {} });
+  localStorage.setItem('forgex-sync-log', JSON.stringify(syncLog.slice(0, 20)));
+
+  cancelImport();
+  el('importHint').textContent = `Imported ${blueprints.length} blueprints (${gameVersion}).`;
+  loadStatus();
+  renderSyncLog();
 }
 
 // ── Results summary ────────────────────────────────────────────────────────
