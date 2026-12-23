@@ -138,6 +138,35 @@
       </div>
     </div>
 
+    <!-- GET THE FILES -->
+    <div class="sync-panel">
+      <div class="sync-desc">
+        <strong>Get the files</strong> — click Copy, paste into <strong>PowerShell</strong> and press Enter.
+        This saves the three current SCMDB files to your Downloads folder, replacing any earlier copies.
+      </div>
+      <pre id="fetchScript" style="font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--tmi-text-secondary);background:var(--tmi-bg-card);border:1px solid var(--tmi-border-dim);padding:10px 14px;margin-bottom:12px;overflow-x:auto">&amp; {
+  $ErrorActionPreference = 'Stop'
+  $base = 'https://scmdb.net/data'
+  $live = Invoke-RestMethod "$base/versions.json" | Where-Object { $_.version -match '-live\.' } | Select-Object -First 1
+  if (-not $live) { throw 'No live game version listed by SCMDB.' }
+  $v = $live.version
+  $files = @{
+    'crafting_blueprints.json' = "crafting_blueprints-$v.json"
+    'crafting_items.json'      = "crafting_items-$v.json"
+    'merged.json'              = $live.file
+  }
+  foreach ($name in $files.Keys) {
+    Invoke-WebRequest "$base/$($files[$name])" -OutFile "$HOME\Downloads\$name" -UseBasicParsing
+    Write-Host "Saved $name"
+  }
+  Write-Host "Done - SCMDB $v. Now use Import from File."
+}</pre>
+      <div class="sync-controls">
+        <button class="btn-sync" onclick="copyFetchScript()">COPY</button>
+        <div class="sync-hint" id="copyHint"></div>
+      </div>
+    </div>
+
     <!-- IMPORT FROM FILE -->
     <div class="sync-panel">
       <div class="sync-desc">
@@ -597,6 +626,17 @@ function renderSyncLog() {
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function el(id) { return document.getElementById(id); }
+
+// ── Download script ───────────────────────────────────────────────────────
+
+async function copyFetchScript() {
+  try {
+    await navigator.clipboard.writeText(el('fetchScript').textContent);
+    el('copyHint').textContent = 'Copied. Paste into PowerShell and press Enter.';
+  } catch (e) {
+    el('copyHint').textContent = 'Could not copy — select the text above and press Ctrl+C.';
+  }
+}
 
 // ── Backup & Restore ──────────────────────────────────────────────────────
 
