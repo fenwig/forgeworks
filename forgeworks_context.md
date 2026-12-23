@@ -8,7 +8,7 @@
 
 ## Quick Overview
 
-**TI Forgeworks** is a Star Citizen crafting intelligence tracker for a single-player crafter running custom armor, weapons, and ship components. It aggregates blueprint data from the Star Citizen Wiki API, lets you track owned items, manage material inventory, place customer orders, craft items in-game, and log completed builds with quality tiers.
+**TI Forgeworks** is a Star Citizen crafting intelligence tracker for a single-player crafter running custom armor, weapons, and ship components. It aggregates blueprint data from SCMDB, lets you track owned items, manage material inventory, place customer orders, craft items in-game, and log completed builds with quality tiers.
 
 The app is **100% client-side, no backend**. All data lives in browser localStorage. No framework — pure HTML/CSS/JavaScript. Designed for 1920×1080 side monitors.
 
@@ -19,7 +19,7 @@ The app is **100% client-side, no backend**. All data lives in browser localStor
 | Layer | Technology |
 |---|---|
 | **Frontend** | Vanilla HTML / CSS / JavaScript (no framework) |
-| **Data source** | Star Citizen Wiki API (api.star-citizen.wiki/api/v2/blueprints) |
+| **Data source** | SCMDB (scmdb.net) data files, imported manually |
 | **Persistence** | Browser localStorage (all keys documented below) |
 | **Authentication** | None — 100% client-side, single-player use only |
 | **Game file extraction** | Node.js script (xml2js parser for SC game data XML) |
@@ -41,7 +41,7 @@ The app is **100% client-side, no backend**. All data lives in browser localStor
 - No shared JavaScript; each module reads/writes localStorage independently
 
 **Data Flow:**
-1. **Module 09 (Data Sync)** → pulls blueprints from Wiki API → stores in `forgex-blueprints` localStorage
+1. **Module 09 (Data Sync)** → imports SCMDB files → stores in `forgex-blueprints` localStorage
 2. **Module 04 (Blueprints)** → reads blueprints, users track/own items → stores in `forgex-tracking` + `forgex-owned`
 3. **Module 02 (Materials)** → user maintains material inventory → stores in `forgex-lots`
 4. **Module 05 (Orders)** → user creates customer orders → stores in `forgex-active-orders`
@@ -71,7 +71,7 @@ The app is **100% client-side, no backend**. All data lives in browser localStor
 1. Clone: `git clone https://github.com/fenwig/Forgeworks.git`
 2. Open `forgeworks_dashboard.html` directly in browser (Chrome/Edge recommended)
 3. No server needed — app runs 100% client-side
-4. First run: empty state. Run **Data Sync** (Module 09) to pull ~1,559 blueprints from Wiki API
+4. First run: empty state. Get the three SCMDB files (`Get SCMDB data.ps1`) and import them in **Data Sync** (Module 09)
 5. All data lives in browser localStorage (persists across reloads)
 
 **Getting started workflow:**
@@ -101,7 +101,7 @@ D:\Support Files\Crafting App\
 ├── forgeworks_forge.html           # Module 06: crafting workbench
 ├── forgeworks_reports.html         # Module 07: analytics reports
 ├── forgeworks_ocr.html             # Module 08: screenshot OCR import
-├── forgeworks_datasync.html        # Module 09: Wiki API sync
+├── forgeworks_datasync.html        # Module 09: SCMDB file import
 ├── forgeworks_codex.html           # Module 10: in-app documentation
 ├── forgex_crafting_properties.js   # Crafting properties lookup (ballistic only)
 ├── extract-blueprint-parts.js      # Game file extraction tool (Node.js)
@@ -137,7 +137,7 @@ D:\Support Files\Crafting App\
 | `forgeworks_forge.html` | Crafting workbench; auto-calc quality tier from ingredients; lot picker; crafting log |
 | `forgeworks_reports.html` | 3 reports: Materials Available, Crafting Availability (armor/weapons/components), Crafted Items log |
 | `forgeworks_ocr.html` | Paste refinery box screenshots; OCR extracts ore names + quantities; auto-corrects typos |
-| `forgeworks_datasync.html` | Pulls ~1,559 blueprints from Wiki API (~16 requests); preserves tracking flags via UUID bridge |
+| `forgeworks_datasync.html` | Imports blueprints from three SCMDB files; keeps blueprint ids by UUID |
 | `forgeworks_codex.html` | 10 collapsible sections (one per module); anchor nav; full workflow documentation |
 | `forgex_crafting_properties.js` | Weapon ballistic properties lookup; used by Forge for quality calculations |
 | `extract-blueprint-parts.js` | Node.js script to parse SC game XML files; extracts crafting tier-based modifiers |
@@ -153,7 +153,7 @@ D:\Support Files\Crafting App\
 | Key | Owner | Format | Notes |
 |---|---|---|---|
 | `forgex-lots` | Module 02 | `{lots: [...], nextId: N}` | **Object, not array.** Material lot inventory. |
-| `forgex-blueprints` | Module 09 | `Blueprint[]` | Flat array, ~1,559 items post-4.8. All modules read from here. |
+| `forgex-blueprints` | Module 09 | `Blueprint[]` | Flat array. All modules read from here. |
 | `forgex-tracking` | Module 04/05 | `{[bpId]: {personal, order, tiers: number[]}}` | Tracks which items are personal/order/tracked. |
 | `forgex-owned` | Module 04 | `number[]` | Owned blueprint IDs (independent of tracking). |
 | `forgex-active-orders` | Module 05 | `Order[]` | Active (non-delivered) orders only. |
@@ -170,8 +170,8 @@ D:\Support Files\Crafting App\
 **Blueprint** (immutable, from API)
 ```javascript
 {
-  id:          number,              // sequential from sync
-  uuid:        string,              // Wiki stable UUID (preserved across re-syncs)
+  id:          number,              // assigned on import; kept across imports
+  uuid:        string,              // stable game GUID (matches blueprints across imports)
   base:        string,              // e.g. 'Aztalan', 'LumaCore'
   slot:        string|null,         // 'Helmet' | 'Core' | 'Legs' | 'Arms' | 'Backpack' | null
   type:        string,              // 'Armor' | 'Weapon' | 'Ammunition' | 'ShipComponent'
@@ -481,7 +481,7 @@ TI Forgeworks — Custom Arms & Armor   ← eyebrow (10px, Share Tech Mono, gold
 | Gem quantities | Individual counts, not cSCU |
 | Quality labels | `500+ / 700+ / 800+ / 900+` — not "500s" or "700-799" |
 | `forgex-lots` format | Always `{lots: [], nextId: N}` — never a flat array |
-| Blueprint UUID | Stable key across re-syncs — IDs change per patch, UUIDs don't |
+| Blueprint UUID | Stable key across imports; existing ids are kept |
 | Aslarite | Quality-neutral (500+), excluded from tier calculation |
 | Hand-mined flag | Read-only in UI — set once on creation |
 | Ammo in browser | Hidden from "All" view — only shows under Ammo filter |
@@ -509,11 +509,11 @@ TI Forgeworks — Custom Arms & Armor   ← eyebrow (10px, Share Tech Mono, gold
 3. Read `forgeworks_context.md` (this file) + `SESSION_STATE.md`
 
 **Quick checks:**
-- Run Data Sync to verify API reachable and blueprint count (~1,559)
+- Run a Data Sync import and check the game version and blueprint count
 - Check browser console (F12) for localStorage errors
 - All 10 modules load from iframe shell (Module 01)
 
 **Key files:**
 - `forgeworks_context.md` — this file (architecture, schema, conventions)
 - `SESSION_STATE.md` — session history, current bugs, outstanding work
-- `forgeworks_datasync.html` — API sync; run first to verify data
+- `forgeworks_datasync.html` — SCMDB import; run first to verify data

@@ -124,7 +124,7 @@
         <li><strong>Export</strong> — downloads a single JSON file containing all app data. Store it somewhere safe. The export date is shown next to the button.</li>
         <li><strong>Import</strong> — paste or load a previously exported JSON file to restore your data. All current data is replaced.</li>
       </ul>
-      <div class="tip"><p><strong>Tip:</strong> Export your data before running a Data Sync if you want a fallback, or any time you make significant changes to your inventory or orders.</p></div>
+      <div class="tip"><p><strong>Tip:</strong> Export your data before running a Data Sync import if you want a fallback, or any time you make significant changes to your inventory or orders.</p></div>
 
       <div class="sub-heading">Status Indicator</div>
       <p class="doc-p">The <em>SYSTEMS ONLINE</em> pill in the header center confirms that the app has loaded correctly. It has no interactive function.</p>
@@ -231,7 +231,7 @@
           <tr><td>TRACK button</td><td>Adds a blueprint to the Crafting Tracker for readiness monitoring. Independent of ownership.</td></tr>
         </tbody>
       </table>
-      <div class="tip"><p><strong>Note:</strong> Armor Category (Combat, Cosmonaut, Engineer, etc.) is not available from the game API. Set it manually by opening a blueprint and editing its category field after syncing.</p></div>
+      <div class="tip"><p><strong>Note:</strong> Armor Category (Combat, Cosmonaut, Engineer, etc.) is not in the source data. Set it manually by opening a blueprint and editing its category field after importing.</p></div>
 
       <div class="sub-heading">Crafting Tracker</div>
       <p class="doc-p">Shows all blueprints you have personally tracked, plus any that have an active order attached. Each row displays your selected quality tier badges and whether your current inventory can cover them.</p>
@@ -371,7 +371,7 @@
       <p class="doc-p">Shows which blueprints can currently be crafted and at which quality tiers, based on your live inventory. Armor is grouped by set with slot pills; weapons are listed individually. A blueprint appears in the 700+, 800+, or 900+ column only when you have enough material at that quality band.</p>
       <ul class="doc-list">
         <li>Use the <strong>Armor / Weapons</strong> toggle to switch between item types.</li>
-        <li>Only blueprints loaded from Data Sync are included. Run a sync first if this report is empty.</li>
+        <li>Only blueprints loaded from Data Sync are included. Run an import first if this report is empty.</li>
         <li>Quality determination uses the Core piece for armor sets.</li>
       </ul>
 
@@ -442,52 +442,50 @@
       <span class="section-arrow">▼</span>
     </button>
     <div class="section-body">
-      <p class="section-intro">Data Sync pulls the latest blueprint data from the Star Citizen Wiki community API and stores it locally. This is how the app knows what can be crafted, what ingredients are required, and which blueprints need a mission unlock.</p>
+      <p class="section-intro">Data Sync loads blueprint data from SCMDB (scmdb.net), a community database, and stores it locally. This is how the app knows what can be crafted, what ingredients are required, and which blueprints need a mission unlock.</p>
 
-      <div class="sub-heading">When to Sync</div>
+      <div class="sub-heading">When to Import</div>
       <ul class="doc-list">
-        <li>Run a sync <strong>once after installing the app</strong> to populate the Blueprint Database.</li>
-        <li>Run again after each <strong>game patch</strong> that adds or changes craftable items.</li>
-        <li>The header shows the date and game version of your last sync, and how many blueprints are currently loaded.</li>
+        <li>Import <strong>once after installing the app</strong> to populate the Blueprint Database.</li>
+        <li>Import again after each <strong>game patch</strong> that adds or changes craftable items.</li>
+        <li>The header shows the date and game version of your last import, and how many blueprints are currently loaded.</li>
+      </ul>
+
+      <div class="sub-heading">Running an Import</div>
+      <ul class="doc-list">
+        <li>Get the three current files from SCMDB: <strong>crafting_blueprints</strong>, <strong>crafting_items</strong> and <strong>merged</strong>. The <strong>Get SCMDB data.ps1</strong> script in the app folder saves all three to Downloads.</li>
+        <li>Click <strong>Import from File</strong> and select all three together.</li>
+        <li>Review the new, changed, removed and kept blueprints. Nothing is saved until you click <strong>Apply Import</strong>.</li>
       </ul>
 
       <div class="sub-heading">What Gets Imported</div>
       <ul class="doc-list">
-        <li>Armor, weapon, ammunition, and ship component blueprints — approximately 1,548 items after filtering and deduplication.</li>
-        <li>Ingredient names and quantities (converted to cSCU).</li>
+        <li>Armor, weapon, ammunition, and ship component blueprints.</li>
+        <li>Ingredient names and quantities.</li>
         <li>Mission unlock flags.</li>
         <li>Weapon type, armor slot information, and component metadata (type, class, grade, size).</li>
       </ul>
-      <div class="callout"><p>Excluded types: weapon attachments, liveries, and other non-craftable entries. These are filtered automatically and counted in the sync log as skipped.</p></div>
-
-      <div class="sub-heading">Duplicate Prevention</div>
-      <p class="doc-p">The Star Citizen Wiki API contains 11 known duplicate blueprint entries. TI Forgeworks automatically blocks these duplicates on every sync to prevent them from reappearing after game patches or re-syncs. Your owned and tracked flags are preserved even when duplicates are filtered out, so you never lose your crafting data.</p>
+      <div class="callout"><p>Excluded types: weapon attachments, liveries, and other non-craftable entries. Known duplicate blueprints are also excluded.</p></div>
 
       <div class="sub-heading">What Is NOT Imported</div>
       <ul class="doc-list">
-        <li><strong>Armor category</strong> (Combat, Cosmonaut, Engineer, etc.) — not available from the API. Set this manually in Blueprint Database after syncing.</li>
-        <li><strong>Crafting properties</strong> — stat effects per material are stored in a local file and calculated independently of the API.</li>
+        <li><strong>Armor category</strong> (Combat, Cosmonaut, Engineer, etc.) — set this manually in Blueprint Database. It is kept on later imports.</li>
+        <li><strong>Crafting properties</strong> — stat effects per material are stored in a local file and calculated independently.</li>
       </ul>
 
       <div class="sub-heading">Ownership and Tracking Flags</div>
-      <p class="doc-p">Your Owned and Tracked flags are preserved across syncs. Each blueprint is matched by its stable Wiki UUID, so a patch-day re-sync will not reset your ownership data. Only blueprints that are removed entirely from the game will lose their flags. This preservation happens automatically during every sync — no manual action required.</p>
-
-      <div class="sub-heading">Running a Sync</div>
-      <p class="doc-p">Click <strong>Sync Blueprints</strong>. The module makes approximately 11 API requests in sequence, showing progress for each page. When complete, a results summary shows how many blueprints were imported, updated, and skipped. The sync history panel below records the last 20 syncs.</p>
-      <div class="tip"><p><strong>After syncing:</strong> Open Blueprint Database and mark your owned blueprints. If you craft for customers, also check that any mission-locked blueprints you own are flagged correctly.</p></div>
+      <p class="doc-p">Your Owned and Tracked flags, orders and crafting log stay attached to the right blueprints across imports. A blueprint you own, track or have ordered is kept even if the new files no longer list it.</p>
 
       <div class="sub-heading">Backup & Restore</div>
-      <p class="doc-p">The Backup & Restore section lets you export and restore your data independently. This is useful for recovering from sync issues or keeping separate dated backups.</p>
+      <p class="doc-p">The Backup & Restore section lets you export and restore your data independently. This is useful for recovering from import issues or keeping separate dated backups.</p>
       <ul class="doc-list">
-        <li><strong>Export Blueprints</strong> — saves all blueprints, ownership flags, and tracking data to a JSON file. Use this before a major sync if you want a fallback, or to create dated backups.</li>
+        <li><strong>Export Blueprints</strong> — saves all blueprints, ownership flags, and tracking data to a JSON file. Use this before an import if you want a fallback, or to create dated backups.</li>
         <li><strong>Restore Blueprints</strong> — loads a previously exported blueprints backup. All current blueprint data is replaced. Requires confirmation.</li>
         <li><strong>Export Materials</strong> — saves all material lots and custom storage locations to a JSON file.</li>
         <li><strong>Restore Materials</strong> — loads a previously exported materials backup. Allows you to fix blueprint issues without affecting your ore inventory. Requires confirmation.</li>
       </ul>
       <div class="tip"><p><strong>Tip:</strong> Export both blueprints and materials before major changes. Store backups with dates (e.g., <em>forgeworks-blueprints-backup-2026-07-25.json</em>) so you can quickly identify which versions to restore.</p></div>
 
-      <div class="sub-heading">API Status</div>
-      <p class="doc-p">The status card shows the Wiki API connectivity check on load. If it shows an error, your internet connection may be unavailable, or the Wiki API may be temporarily down. Syncing is blocked when the API is unreachable.</p>
     </div>
   </div>
 
@@ -575,8 +573,8 @@
       </ul>
       <div class="tip"><p><strong>Tip:</strong> Components often use the same core materials as armor and weapons, so building material reserves helps across all three crafting categories.</p></div>
 
-      <div class="sub-heading">Sync with 4.8 Patch</div>
-      <p class="doc-p">When the 4.8 patch releases, run a Data Sync to import all available component blueprints. The sync will populate component entries automatically — no manual configuration needed. You can then mark components as owned and start tracking them immediately.</p>
+      <div class="sub-heading">Importing Components</div>
+      <p class="doc-p">Run a Data Sync import to load the component blueprints. They are populated automatically, and you can then mark components as owned and start tracking them</p>
     </div>
   </div>
 

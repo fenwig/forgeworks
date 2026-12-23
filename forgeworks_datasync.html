@@ -136,34 +136,12 @@
         <div class="status-label">Blueprints Loaded</div>
         <div class="status-value dim" id="statusCount">—</div>
       </div>
-      <div class="status-field">
-        <div class="status-label">Wiki API</div>
-        <div class="status-value checking" id="statusApi">Checking...</div>
-      </div>
-    </div>
-
-    <!-- SYNC -->
-    <div class="sync-panel">
-      <div class="sync-desc">
-        Pull the latest blueprint data from the <strong>Star Citizen Wiki API</strong>.
-        Run this once per patch to refresh craftable items, ingredient lists, and mission unlock requirements.
-        Owned and tracked flags set in Blueprint Database are preserved across syncs.
-      </div>
-      <div class="sync-controls">
-        <button class="btn-sync" id="syncBtn" onclick="startSync()">SYNC BLUEPRINTS</button>
-        <div class="sync-hint" id="syncHint">~1,559 blueprints · ~16 API requests</div>
-      </div>
-      <div class="progress-panel" id="progressPanel">
-        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
-        <div class="progress-status" id="progressStatus">Initializing...</div>
-        <div class="progress-log" id="progressLog"></div>
-      </div>
     </div>
 
     <!-- IMPORT FROM FILE -->
     <div class="sync-panel">
       <div class="sync-desc">
-        <strong>Import from file</strong> — use this when the Wiki API is behind the current patch.
+        Blueprint data comes from <strong>SCMDB</strong>. Run an import once per game patch.
         Select all three SCMDB files at once: <strong>crafting_blueprints</strong>, <strong>crafting_items</strong> and <strong>merged</strong>.
         You will see a summary of the changes before anything is saved.
       </div>
@@ -181,13 +159,6 @@
       </div>
     </div>
 
-    <!-- RESULTS -->
-    <div class="results-panel" id="resultsPanel">
-      <div class="results-title">Sync Complete</div>
-      <div class="results-grid" id="resultsGrid"></div>
-      <div class="result-note" id="resultsNote"></div>
-    </div>
-
     <!-- SYNC LOG -->
     <div class="about-card" id="syncLogPanel" style="display:none">
       <div class="about-label">Sync History</div>
@@ -198,13 +169,13 @@
     <div class="about-card">
       <div class="about-label">About Data Sync</div>
       <div class="about-text">
-        Blueprint data is sourced from the <strong>Star Citizen Wiki</strong> community API at <code>api.star-citizen.wiki</code>.
+        Blueprint data is sourced from <strong>SCMDB</strong>, a community database at <code>scmdb.net</code>.
         <ul>
           <li><strong>Armor, weapon, ammunition, and ship component</strong> blueprints are imported. Weapon attachments, liveries, and other non-craftable types are excluded.</li>
-          <li>Ingredient quantities are stored and displayed in <strong>SCU</strong> (StandardCargoUnit) as provided by the API.</li>
-          <li><strong>Armor category</strong> (Combat, Cosmonaut, Engineer, etc.) is not available from the API — set it manually in Blueprint Database after syncing.</li>
-          <li>After a sync, open <strong>Blueprint Database</strong> to review imported blueprints and mark items as owned.</li>
-          <li>Owned and tracked flags are preserved across re-syncs. Each blueprint is matched by its stable Wiki UUID, so a patch-day refresh will not lose your ownership data. Blueprints you own, track or have ordered are kept even if the source no longer lists them.</li>
+          <li>Ingredient quantities are stored and displayed in <strong>SCU</strong> (StandardCargoUnit) as provided by SCMDB.</li>
+          <li><strong>Armor category</strong> (Combat, Cosmonaut, Engineer, etc.) is not in the source data — set it manually in Blueprint Database after importing.</li>
+          <li>After an import, open <strong>Blueprint Database</strong> to review imported blueprints and mark items as owned.</li>
+          <li>Owned and tracked flags are preserved across imports. Each blueprint is matched by its stable game ID, so a patch-day import will not lose your ownership data. Blueprints you own, track or have ordered are kept even if the source no longer lists them.</li>
         </ul>
       </div>
     </div>
@@ -246,10 +217,7 @@
 </div><!-- /page-wrap -->
 
 <script>
-const API_BASE = 'https://api.star-citizen.wiki/api/v2/blueprints';
-const PER_PAGE = 100;
-
-// Known duplicate blueprints, excluded from both sync and file import
+// Known duplicate blueprints, excluded from import
 const BLOCKED_UUIDS = new Set([
   "a80d62fb-6742-408b-9328-0d833511f4c1",
   "bf79619f-f10b-4f57-bd79-59f308e85e0f",
@@ -298,17 +266,7 @@ const COMPONENT_TYPES = new Set([
   'RefuellingProbe','RefuelingNozzle'
 ]);
 
-const MANUFACTURER_CLASS = {
-  'ACOM':'Competition','ACAS':'Competition','NAVE':'Competition','YORM':'Competition',
-  'AEG':'Military','AEGS':'Military','AMRS':'Military','GRNP':'Military','WETK':'Military','GODI':'Military',
-  'JUST':'Industrial','BASL':'Industrial','CHCO':'Industrial','ORIG':'Industrial',
-  'RACO':'Stealth','ASAS':'Stealth','BLTR':'Stealth','TYDT':'Stealth',
-  'RSI':'Civilian','TARS':'Civilian','ARCC':'Civilian','BEH':'Civilian','JSPN':'Civilian','LPLT':'Civilian','SASU':'Civilian','WCPR':'Civilian','WLOP':'Civilian',
-};
-
 const GRADE_MAP = {'1':'A','2':'B','3':'C','4':'D','5':'E'};
-
-const GEM_NAMES = new Set(['aphorite','beradom','carinite','dolivine','feynmaline','glacosite','hadanite','jaclium','janalite','sadaryx','saldynium']);
 
 function resolveType(apiType, subType) {
   if (!apiType) return null;
@@ -331,27 +289,6 @@ function resolveWeight(subType) {
   if (s === 'medium') return 'Medium';
   if (s === 'light')  return 'Light';
   return null;
-}
-
-function resolveComponentMeta(record) {
-  const cls   = record.output_class || '';
-  const parts = cls.split('_');                          // 'powr_acom_s01_lumacore_scitem'
-  const mfr   = (parts[1] || '').toUpperCase();
-  const szMatch = (parts[2] || '').match(/^s(\d+)$/i);
-
-  let componentClass = MANUFACTURER_CLASS[mfr] || null;
-  // Exception: ELSEN cooler by AEG is Civilian, not Military
-  if (mfr === 'AEG' && (record.output_name || '').toUpperCase().includes('ELSEN')) {
-    componentClass = 'Civilian';
-  }
-
-  return {
-    component_type:  record.output?.type_label || record.output?.type || null,
-    component_class: componentClass,
-    component_grade: GRADE_MAP[record.output?.grade] || record.output?.grade || null,
-    component_size:  szMatch ? parseInt(szMatch[1]) : null,
-    manufacturer:    mfr || null,
-  };
 }
 
 // ── Name parser ────────────────────────────────────────────────────────────
@@ -391,40 +328,41 @@ function parseName(rawName, slot, type) {
 
 // ── Blueprint mapper ───────────────────────────────────────────────────────
 
-function mapBlueprint(record, newId) {
-  const { uuid, output_name, output, is_available_by_default, unlocking_missions_count, ingredients } = record;
-  const apiType  = output?.type || '';
-  const subType  = output?.sub_type || '';
-  const type     = resolveType(apiType, subType);
+// Converts an SCMDB blueprint + item into the record the other modules read
+function mapBlueprint(x, item, unlockable) {
+  const apiType = item.attachType || '';
+  const subType = item.attachSubType || '';
+  const type    = resolveType(apiType, subType);
   if (!type) return null;
 
-  const slot    = resolveSlot(apiType);
-  const weight  = (type === 'Armor') ? resolveWeight(output?.sub_type) : null;
-  const { base, finish, weapon_type } = parseName(output_name, slot, type);
-  const meta    = (type === 'ShipComponent') ? resolveComponentMeta(record) : {};
+  const name = x.productName || item.name;
+  const slot = resolveSlot(apiType);
+  const { base, finish, weapon_type } = parseName(name, slot, type);
+  const meta = (type === 'ShipComponent') ? {
+    component_type:  apiType.replace(/([a-z])([A-Z])/g, '$1 $2'),
+    component_class: item.componentClass || null,
+    component_grade: GRADE_MAP[item.grade] || item.grade || null,
+    component_size:  item.size ?? null,
+    manufacturer:    item.manufacturerCode || null,
+  } : {};
 
   return {
-    id:          newId,
-    uuid,
-    base:        base || output_name,
+    id:          0, // set by assignStableIds()
+    uuid:        x.guid,
+    base:        base || name,
     slot,
     type,
     category:    null,
-    weight,
+    weight:      (type === 'Armor') ? resolveWeight(subType) : null,
     finish:      finish || null,
     weapon_type: weapon_type || null,
     ammo_type:   null,
     capacity:    null,
-    has_mission: unlocking_missions_count > 0,
+    has_mission: unlockable.has(x.guid),
     meta,
-    ingredients: (ingredients || []).map(ing => {
-      const name = ingredientName(ing.name);
-      const isGem = GEM_NAMES.has(name);
-      const forceQuantity = name === 'dolivine'; // API provides quantity_scu for Dolivine, not quantity
-      return {
-        name,
-        qty: (isGem || forceQuantity) ? (ing.quantity || 0) : (ing.quantity_scu || 0)
-      };
+    ingredients: (x.tiers?.[0]?.slots || []).map(s => {
+      const o = s.options[0];
+      return { name: ingredientName(o.resourceName || o.itemName), qty: o.quantity || 0 };
     })
   };
 }
@@ -440,157 +378,6 @@ function loadStatus() {
     el('statusVersion').className   = 'status-value';
     el('statusCount').textContent = meta.count ?? '—';
     el('statusCount').className   = 'status-value ok';
-  }
-  checkApiStatus();
-}
-
-async function checkApiStatus() {
-  const apiEl = el('statusApi');
-  apiEl.textContent = 'Checking...';
-  apiEl.className   = 'status-value checking';
-  try {
-    const r = await fetch(`${API_BASE}?limit=1`);
-    if (r.ok) {
-      apiEl.textContent = 'Online';
-      apiEl.className   = 'status-value online';
-    } else {
-      apiEl.textContent = `Error ${r.status}`;
-      apiEl.className   = 'status-value error';
-    }
-  } catch (e) {
-    apiEl.textContent = 'Unreachable';
-    apiEl.className   = 'status-value error';
-    el('syncHint').innerHTML = '<span style="color:var(--tmi-danger)">API unreachable — check network or CORS settings</span>';
-  }
-}
-
-// ── Sync ───────────────────────────────────────────────────────────────────
-
-function log(msg, cls) {
-  const logEl = el('progressLog');
-  const line  = document.createElement('div');
-  line.className = 'log-line' + (cls ? ' ' + cls : '');
-  line.textContent = msg;
-  logEl.appendChild(line);
-  logEl.scrollTop = logEl.scrollHeight;
-}
-
-function setProgress(pct, statusMsg) {
-  el('progressFill').style.width    = Math.min(pct, 100) + '%';
-  el('progressStatus').textContent  = statusMsg;
-}
-
-async function startSync() {
-  const btn = el('syncBtn');
-  btn.disabled = true;
-  el('progressPanel').classList.add('visible');
-  el('resultsPanel').classList.remove('visible');
-  el('progressLog').innerHTML = '';
-  setProgress(0, 'Connecting...');
-
-  const blueprints   = [];
-  const skippedTypes = {};
-  const blockedUUIDs = BLOCKED_UUIDS;
-  let skipped        = 0;
-  let gameVersion    = '—';
-
-  try {
-    // Page 1 — get totals
-    log('Connecting to Star Citizen Wiki API...');
-    const firstResp = await fetch(`${API_BASE}?limit=${PER_PAGE}&page=1`);
-    if (!firstResp.ok) throw new Error(`API returned HTTP ${firstResp.status}`);
-    const firstData = await firstResp.json();
-
-    const totalPages   = firstData.meta.last_page;
-    const totalRecords = firstData.meta.total;
-    log(`API online — ${totalRecords} blueprints found across ${totalPages} pages.`, 'ok');
-    el('syncHint').textContent = `${totalRecords} blueprints · ${totalPages} pages`;
-
-    // Process page 1
-    for (const rec of firstData.data) {
-      if (rec.game_version) gameVersion = rec.game_version;
-      const mapped = mapBlueprint(rec, blueprints.length + 1);
-      if (mapped && !blockedUUIDs.has(mapped.uuid)) blueprints.push(mapped);
-      else if (mapped) {
-        skipped++;
-        log(`Skipped blocked duplicate: ${mapped.base}`, 'warn');
-        skippedTypes['Duplicate'] = (skippedTypes['Duplicate'] || 0) + 1;
-      }
-      else { skipped++; const t=rec.output?.type||'unknown'; skippedTypes[t]=(skippedTypes[t]||0)+1; }
-    }
-    setProgress(Math.round(100 / totalPages), `Page 1 / ${totalPages} — ${blueprints.length} imported`);
-
-    // Pages 2 … N
-    for (let page = 2; page <= totalPages; page++) {
-      const resp = await fetch(`${API_BASE}?limit=${PER_PAGE}&page=${page}`);
-      if (!resp.ok) throw new Error(`Page ${page} returned HTTP ${resp.status}`);
-      const data = await resp.json();
-
-      for (const rec of data.data) {
-        if (rec.game_version) gameVersion = rec.game_version;
-        const mapped = mapBlueprint(rec, blueprints.length + 1);
-        if (mapped && !blockedUUIDs.has(mapped.uuid)) blueprints.push(mapped);
-        else if (mapped) {
-          skipped++;
-          skippedTypes['Duplicate'] = (skippedTypes['Duplicate'] || 0) + 1;
-        }
-        else {
-          skipped++;
-          const t=rec.output?.type||'unknown';
-          skippedTypes[t]=(skippedTypes[t]||0)+1;
-        }
-      }
-
-      const pct = Math.round(page / totalPages * 100);
-      setProgress(pct, `Page ${page} / ${totalPages} — ${blueprints.length} imported, ${skipped} skipped`);
-
-      // Log every 2 pages so the user can see progress
-      if (page % 2 === 0 || page === totalPages) {
-        log(`Page ${page}/${totalPages} — ${blueprints.length} blueprints mapped, ${skipped} skipped`);
-      }
-    }
-
-    // Blueprints already loaded keep their ids, so tracking, owned flags,
-    // orders and the crafting log still point at the right items.
-    const { preserved, kept } = assignStableIds(blueprints);
-    if (kept.length) log(`Kept ${kept.length} owned, tracked or ordered blueprints missing from the API.`, 'warn');
-
-    localStorage.setItem('forgex-blueprints', JSON.stringify(blueprints));
-
-    const meta = { date: new Date().toISOString().slice(0, 10), gameVersion, count: blueprints.length };
-    localStorage.setItem('forgex-sync-meta', JSON.stringify(meta));
-
-    setProgress(100, 'Sync complete.');
-    log(`Done — ${blueprints.length} blueprints saved. ${preserved} owned/tracked flags preserved.`, 'ok');
-
-    // Update status bar
-    el('statusDate').textContent    = meta.date;
-    el('statusDate').className      = 'status-value ok';
-    el('statusVersion').textContent = meta.gameVersion;
-    el('statusVersion').className   = 'status-value';
-    el('statusCount').textContent   = meta.count;
-    el('statusCount').className     = 'status-value ok';
-
-    showResults(blueprints, skipped, preserved, gameVersion);
-
-    // Persist sync log entry
-    const armor     = blueprints.filter(b => b.type === 'Armor').length;
-    const weapon    = blueprints.filter(b => b.type === 'Weapon').length;
-    const ammo      = blueprints.filter(b => b.type === 'Ammunition').length;
-    const component = blueprints.filter(b => b.type === 'ShipComponent').length;
-    const logEntry = { date: meta.date, count: blueprints.length, skipped, gameVersion,
-      breakdown: { Armor: armor, Weapon: weapon, Ammunition: ammo, Component: component }, skippedTypes };
-    const syncLog = JSON.parse(localStorage.getItem('forgex-sync-log') || '[]');
-    syncLog.unshift(logEntry);
-    if (syncLog.length > 20) syncLog.length = 20;
-    localStorage.setItem('forgex-sync-log', JSON.stringify(syncLog));
-    renderSyncLog();
-
-  } catch (e) {
-    log('Sync failed: ' + e.message, 'err');
-    setProgress(0, 'Sync failed — see log above.');
-  } finally {
-    btn.disabled = false;
   }
 }
 
@@ -649,9 +436,7 @@ function assignStableIds(list) {
       removed.push(old);
     }
   }
-
-  const preserved = list.filter(b => owned.has(b.id) || tracking[b.id] !== undefined).length;
-  return { added, matched, removed, kept, preserved };
+  return { added, matched, removed, kept };
 }
 
 // ── Import from SCMDB files ────────────────────────────────────────────────
@@ -660,35 +445,6 @@ let pendingImport = null;
 
 function esc(s) {
   return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-}
-
-// Converts an SCMDB blueprint + item into the record shape mapBlueprint() expects
-function mapScmdbBlueprint(x, item, unlockable) {
-  const attachType = item.attachType || '';
-  const bp = mapBlueprint({
-    uuid: x.guid,
-    output_name: x.productName || item.name,
-    output: { type: attachType, sub_type: item.attachSubType || '', grade: item.grade },
-    unlocking_missions_count: unlockable.has(x.guid) ? 1 : 0,
-    ingredients: []
-  }, 0);
-  if (!bp) return null;
-
-  bp.ingredients = (x.tiers?.[0]?.slots || []).map(s => {
-    const o = s.options[0];
-    return { name: ingredientName(o.resourceName || o.itemName), qty: o.quantity || 0 };
-  });
-
-  if (bp.type === 'ShipComponent') {
-    bp.meta = {
-      component_type:  attachType.replace(/([a-z])([A-Z])/g, '$1 $2'),
-      component_class: item.componentClass || null,
-      component_grade: GRADE_MAP[item.grade] || item.grade || null,
-      component_size:  item.size ?? null,
-      manufacturer:    item.manufacturerCode || null,
-    };
-  }
-  return bp;
 }
 
 // Builds the new data set from the three files without saving anything
@@ -706,7 +462,7 @@ function buildImport(bpFile, itemFile, missionFile) {
   let skipped = 0;
   for (const x of bpFile.blueprints) {
     const item = items.get(x.productEntityClass);
-    const bp = item && !BLOCKED_UUIDS.has(x.guid) ? mapScmdbBlueprint(x, item, unlockable) : null;
+    const bp = item && !BLOCKED_UUIDS.has(x.guid) ? mapBlueprint(x, item, unlockable) : null;
     if (bp && bp.base) blueprints.push(bp);
     else skipped++;
   }
@@ -808,61 +564,6 @@ function applyImport() {
   el('importHint').textContent = `Imported ${blueprints.length} blueprints (${gameVersion}).`;
   loadStatus();
   renderSyncLog();
-}
-
-// ── Results summary ────────────────────────────────────────────────────────
-
-function showResults(blueprints, skipped, preserved, gameVersion) {
-  const armor     = blueprints.filter(b => b.type === 'Armor').length;
-  const weapon    = blueprints.filter(b => b.type === 'Weapon').length;
-  const ammo      = blueprints.filter(b => b.type === 'Ammunition').length;
-  const component = blueprints.filter(b => b.type === 'ShipComponent').length;
-
-  el('resultsGrid').innerHTML = `
-    <div class="result-stat">
-      <div class="result-stat-label">Total Imported</div>
-      <div class="result-stat-value ok">${blueprints.length}</div>
-    </div>
-    <div class="result-stat">
-      <div class="result-stat-label">Armor</div>
-      <div class="result-stat-value">${armor}</div>
-    </div>
-    <div class="result-stat">
-      <div class="result-stat-label">Weapons</div>
-      <div class="result-stat-value">${weapon}</div>
-    </div>
-    <div class="result-stat">
-      <div class="result-stat-label">Ammunition</div>
-      <div class="result-stat-value">${ammo}</div>
-    </div>
-    <div class="result-stat">
-      <div class="result-stat-label">Components</div>
-      <div class="result-stat-value">${component}</div>
-    </div>
-    <div class="result-stat">
-      <div class="result-stat-label">Flags Preserved</div>
-      <div class="result-stat-value${preserved > 0 ? ' ok' : ''}">${preserved}</div>
-    </div>
-    <div class="result-stat">
-      <div class="result-stat-label">Skipped</div>
-      <div class="result-stat-value" style="color:var(--tmi-text-dim)">${skipped}</div>
-    </div>
-    <div class="result-stat">
-      <div class="result-stat-label">Game Version</div>
-      <div class="result-stat-value sm">${gameVersion}</div>
-    </div>
-  `;
-
-  const flagNote = preserved > 0
-    ? `<strong>${preserved}</strong> owned/tracked flags carried forward from previous sync.`
-    : `No previous flags found — open <strong>Blueprint Database</strong> to mark owned items.`;
-
-  el('resultsNote').innerHTML = `
-    ${flagNote}<br>
-    <strong>${skipped}</strong> records excluded (weapon attachments, liveries, and other non-craftable types).
-  `;
-
-  el('resultsPanel').classList.add('visible');
 }
 
 // ── Sync log ───────────────────────────────────────────────────────────────

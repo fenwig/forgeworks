@@ -204,7 +204,7 @@ All permanent data lives in **browser localStorage** (no backend server).
 | Key | Module Owner | Type | Purpose |
 |---|---|---|---|
 | `forgex-lots` | Materials | Object | `{lots: [...], nextId: N}` - Material lot inventory |
-| `forgex-blueprints` | Data Sync | Array | ~1,559 blueprints from Star Citizen Wiki API |
+| `forgex-blueprints` | Data Sync | Array | Blueprints imported from SCMDB files |
 | `forgex-tracking` | Blueprints | Object | `{[bpId]: {personal, order, tiers}}` - tracked items |
 | `forgex-owned` | Blueprints | Array | Blueprint IDs marked as "Owned" |
 | `forgex-active-orders` | Orders | Array | Current orders (delivered orders excluded) |
