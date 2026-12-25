@@ -214,6 +214,7 @@
         <button class="filter-btn" onclick="setSlotFilter('Legs',this)">Legs</button>
         <button class="filter-btn" onclick="setSlotFilter('Arms',this)">Arms</button>
         <button class="filter-btn" onclick="setSlotFilter('Backpack',this)">Backpack</button>
+        <button class="filter-btn" onclick="setSlotFilter('Undersuit',this)">Undersuit</button>
       </div>
       <div class="filter-sep"></div>
       <span class="filter-label">Weight</span>
@@ -491,7 +492,8 @@ function renderBrowser(){
     if(filterType==='ammo'&&bp.type!=='Ammunition') return false;
     if(filterType==='component'&&bp.type!=='ShipComponent') return false;
     if(filterType==='armor'){
-      if(filterSlot!=='all'&&(bp.slot||'')!==filterSlot) return false;
+      // Undersuits are the armor pieces with no slot
+      if(filterSlot!=='all'&&(bp.slot||'Undersuit')!==filterSlot) return false;
       if(filterWeight!=='all'&&(bp.weight||'')!==filterWeight) return false;
     }
     if(filterType==='weapon'&&wepF!=='all'&&(bp.weapon_type||'')!==wepF) return false;
